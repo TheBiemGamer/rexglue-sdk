@@ -3666,6 +3666,21 @@ void VulkanCommandProcessor::CaptureShaderConstants(const RegisterFile& regs, co
                regs.values[XE_GPU_REG_RB_COLOR_INFO], regs.values[XE_GPU_REG_RB_BLENDCONTROL0],
                regs.values[XE_GPU_REG_RB_COLORCONTROL], regs.values[XE_GPU_REG_RB_DEPTHCONTROL],
                regs.values[XE_GPU_REG_RB_COLOR_MASK], regs.values[XE_GPU_REG_RB_SURFACE_INFO]);
+  {
+    // Vertex fetch constant 95 is the draw's stream 0: dword address and size in dwords.
+    const uint32_t* v = &regs.values[XE_GPU_REG_SHADER_CONSTANT_FETCH_00_0 + 95 * 2];
+    uint32_t base = v[0] & ~uint32_t(3), dwords = std::min<uint32_t>((v[1] >> 2) & 0xFFFFFF, 4096);
+    if (base) {
+      const uint8_t* data = memory_->TranslatePhysical<const uint8_t*>(base);
+      std::fprintf(f, "vertices %08x %u", base, dwords);
+      for (uint32_t i = 0; i < dwords; ++i) {
+        uint32_t w = (uint32_t(data[i * 4]) << 24) | (uint32_t(data[i * 4 + 1]) << 16) |
+                     (uint32_t(data[i * 4 + 2]) << 8) | data[i * 4 + 3];
+        std::fprintf(f, " %08x", w);
+      }
+      std::fprintf(f, "\n");
+    }
+  }
   if (captured == 1) {
     for (uint32_t i = 0; i < 256; ++i) {
       const reg::DC_LUT_30_COLOR& e = gamma_ramp_256_entry_table()[i];
