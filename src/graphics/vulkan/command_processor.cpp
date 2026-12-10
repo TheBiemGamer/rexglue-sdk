@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <cstring>
 #include <iterator>
 #include <mutex>
@@ -3629,13 +3630,19 @@ void VulkanCommandProcessor::CaptureShaderConstants(const RegisterFile& regs, co
   if (colon == std::string::npos) {
     return;
   }
+  // "allwait:<file>" dumps every draw, but only while <file>.trigger exists, to pick the frame.
+  bool wait = spec.compare(0, colon, "allwait") == 0;
+  if (wait && !std::filesystem::exists(spec.substr(colon + 1) + ".trigger")) {
+    return;
+  }
   std::lock_guard lock(mutex);
-  if (spec.compare(0, colon, "all") == 0) {
+  if (!wait && spec.compare(0, colon, "all") == 0) {
     if (!seen.insert(ps.ucode_data_hash()).second) {
       return;
     }
-  } else if (std::strtoull(spec.substr(0, colon).c_str(), nullptr, 16) != ps.ucode_data_hash() ||
-             captured >= 16) {
+  } else if (!wait && (std::strtoull(spec.substr(0, colon).c_str(), nullptr, 16) !=
+                            ps.ucode_data_hash() ||
+                        captured >= 16)) {
     return;
   }
   ++captured;
@@ -3654,6 +3661,25 @@ void VulkanCommandProcessor::CaptureShaderConstants(const RegisterFile& regs, co
   for (uint32_t i = 0; i < 32; ++i) {
     const uint32_t* t = &regs.values[XE_GPU_REG_SHADER_CONSTANT_FETCH_00_0 + i * 6];
     std::fprintf(f, "fetch %u %08x %08x %08x %08x %08x %08x\n", i, t[0], t[1], t[2], t[3], t[4], t[5]);
+  }
+  std::fprintf(f, "rb color_info %08x blend0 %08x colorcontrol %08x depthcontrol %08x mask %08x surface %08x\n",
+               regs.values[XE_GPU_REG_RB_COLOR_INFO], regs.values[XE_GPU_REG_RB_BLENDCONTROL0],
+               regs.values[XE_GPU_REG_RB_COLORCONTROL], regs.values[XE_GPU_REG_RB_DEPTHCONTROL],
+               regs.values[XE_GPU_REG_RB_COLOR_MASK], regs.values[XE_GPU_REG_RB_SURFACE_INFO]);
+  if (captured == 1) {
+    for (uint32_t i = 0; i < 256; ++i) {
+      const reg::DC_LUT_30_COLOR& e = gamma_ramp_256_entry_table()[i];
+      std::fprintf(f, "gamma256 %u %u %u %u\n", i, uint32_t(e.color_10_red),
+                   uint32_t(e.color_10_green), uint32_t(e.color_10_blue));
+    }
+    for (uint32_t i = 0; i < 128; ++i) {
+      std::fprintf(f, "gammapwl %u", i);
+      for (uint32_t j = 0; j < 3; ++j) {
+        std::fprintf(f, " %u/%u", uint32_t(gamma_ramp_pwl_rgb()[i * 3 + j].base),
+                     uint32_t(gamma_ramp_pwl_rgb()[i * 3 + j].delta));
+      }
+      std::fprintf(f, "\n");
+    }
   }
   std::fclose(f);
 }
