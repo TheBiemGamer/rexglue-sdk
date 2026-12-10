@@ -173,6 +173,8 @@ void PreciseSleepUntil(std::chrono::steady_clock::time_point deadline) {
 // wake-up jitter never accumulates into drift. Only ever called from VdSwap, always from the
 // guest's own render thread -- a plain function-local static (no synchronization) is sufficient
 // since nothing else touches it concurrently.
+std::atomic<rex::kernel::xboxkrnl::GuestFrameHook> guest_frame_hook{nullptr};
+
 void ThrottleGuestTickRate() {
   const int32_t frame_rate_limit_value = REXCVAR_GET(frame_rate_limit);
   // frame_rate_limit=0 means "unlimited" for the host present loop, but the guest sim can never
@@ -656,6 +658,11 @@ void VdSwap_entry(mapped_void buffer_ptr,      // ptr into primary ringbuffer
   // vblank-wait real Present() had, since nothing else in the guest's synchronous
   // Update+Render+Present loop otherwise waits on real time or vblank.
   ThrottleGuestTickRate();
+  if (auto hook = guest_frame_hook.load(std::memory_order_acquire)) hook();
+}
+
+void SetGuestFrameHook(GuestFrameHook hook) {
+  guest_frame_hook.store(hook, std::memory_order_release);
 }
 
 void RegisterVideoExports(rex::runtime::ExportResolver* export_resolver,
