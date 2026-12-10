@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -55,6 +56,11 @@ REXCVAR_DECLARE(bool, present_use_actual_aspect);
 REXCVAR_DECLARE(std::string, resolution);
 
 // Legacy backend compatibility aliases for shared readback controls.
+REXCVAR_DEFINE_STRING(capture_shader_constants, "", "GPU",
+                      "HASH:path. Appends the shader constants of up to 16 draws that use the pixel "
+                      "shader with this ucode hash (as in dump_shaders file names) to path. "
+                      "all:path records the first draw of every pixel shader.");
+
 REXCVAR_DEFINE_BOOL(vulkan_readback_resolve, false, "GPU/Vulkan",
                     "Read render-to-texture results on the CPU")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
@@ -3614,6 +3620,47 @@ Shader* VulkanCommandProcessor::LoadShader(xenos::ShaderType shader_type, uint32
   return pipeline_cache_->LoadShader(shader_type, host_address, dword_count);
 }
 
+// Debug aid for porting shaders: dumps the float, bool and loop constants and the fetch
+// constants that a chosen pixel shader sees.
+void VulkanCommandProcessor::CaptureShaderConstants(const RegisterFile& regs, const Shader& vs,
+                                                    const Shader& ps) {
+  static std::mutex mutex;
+  static int captured = 0;
+  static std::unordered_set<uint64_t> seen;
+  const std::string& spec = REXCVAR_GET(capture_shader_constants);
+  size_t colon = spec.find(':');
+  if (colon == std::string::npos) {
+    return;
+  }
+  std::lock_guard lock(mutex);
+  if (spec.compare(0, colon, "all") == 0) {
+    if (!seen.insert(ps.ucode_data_hash()).second) {
+      return;
+    }
+  } else if (std::strtoull(spec.substr(0, colon).c_str(), nullptr, 16) != ps.ucode_data_hash() ||
+             captured >= 16) {
+    return;
+  }
+  ++captured;
+  FILE* f = std::fopen(spec.substr(colon + 1).c_str(), "a");
+  if (!f) {
+    return;
+  }
+  std::fprintf(f, "draw %d vs %016llX ps %016llX\n", captured,
+               static_cast<unsigned long long>(vs.ucode_data_hash()),
+               static_cast<unsigned long long>(ps.ucode_data_hash()));
+  for (uint32_t i = 0; i < 512; ++i) {
+    float c[4];
+    std::memcpy(c, &regs.values[XE_GPU_REG_SHADER_CONSTANT_000_X + i * 4], sizeof(c));
+    std::fprintf(f, "%s c%u %g %g %g %g\n", i < 256 ? "vs" : "ps", i & 255, c[0], c[1], c[2], c[3]);
+  }
+  for (uint32_t i = 0; i < 32; ++i) {
+    const uint32_t* t = &regs.values[XE_GPU_REG_SHADER_CONSTANT_FETCH_00_0 + i * 6];
+    std::fprintf(f, "fetch %u %08x %08x %08x %08x %08x %08x\n", i, t[0], t[1], t[2], t[3], t[4], t[5]);
+  }
+  std::fclose(f);
+}
+
 bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t index_count,
                                        IndexBufferInfo* index_buffer_info,
                                        bool major_mode_explicit) {
@@ -3695,6 +3742,9 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t 
       // This draw has no effect.
       return true;
     }
+  }
+  if (pixel_shader && !REXCVAR_GET(capture_shader_constants).empty()) {
+    CaptureShaderConstants(regs, *vertex_shader, *pixel_shader);
   }
   bool memexport_used_pixel = pixel_shader && (pixel_shader->memexport_eM_written() != 0);
   if (memexport_used_pixel) {

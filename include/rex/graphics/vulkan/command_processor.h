@@ -427,6 +427,7 @@ class VulkanCommandProcessor : public CommandProcessor {
   void ClearTransientDescriptorPools();
   bool IssueCopy_ReadbackResolvePath();
   bool IssueDraw_MemexportReadbackFullPath(uint32_t total_size);
+  void CaptureShaderConstants(const RegisterFile& regs, const Shader& vs, const Shader& ps);
   bool IssueDraw_MemexportReadbackFastPath(uint32_t total_size);
 
   void SplitPendingBarrier();
