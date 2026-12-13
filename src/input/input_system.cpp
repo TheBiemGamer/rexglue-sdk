@@ -36,6 +36,10 @@ REXCVAR_DEFINE_DOUBLE(stick_deadzone, 0.10, "Input",
                       "sees it, as a share of full travel")
     .range(0.0, 0.5);
 
+REXCVAR_DEFINE_INT32(rumble_strength, 100, "Input",
+                     "Rumble strength in percent. 0 turns controller rumble off")
+    .range(0, 100);
+
 #define PAD_BIND(button, label)                                                            \
   REXCVAR_DEFINE_STRING(pad_bind_##button, #button, "Input/Controller buttons",            \
                         "Button the game sees when you press " label " on a controller")   \
@@ -350,6 +354,18 @@ X_RESULT InputSystem::SetState(uint32_t user_index, X_INPUT_VIBRATION* vibration
   RefreshDevices();
   std::vector<DeviceId> ids;
   assignment_->DevicesForUser(user_index, ids);
+
+  X_INPUT_VIBRATION scaled = {};
+  if (vibration) {
+    const uint32_t strength = static_cast<uint32_t>(std::clamp(REXCVAR_GET(rumble_strength), 0, 100));
+    const uint16_t left = vibration->left_motor_speed, right = vibration->right_motor_speed;
+    scaled.left_motor_speed = static_cast<uint16_t>(left * strength / 100);
+    scaled.right_motor_speed = static_cast<uint16_t>(right * strength / 100);
+    REXLOG_DEBUG("Rumble user {}: game {}/{}, sent {}/{} ({}%)", user_index, left, right,
+                 static_cast<uint16_t>(scaled.left_motor_speed),
+                 static_cast<uint16_t>(scaled.right_motor_speed), strength);
+    vibration = &scaled;
+  }
 
   // Every pad on this user belongs to the same player, so all of them buzz.
   // Only pads decide the result: synthetic devices accept any vibration and
