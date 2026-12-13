@@ -28,12 +28,13 @@
 #endif
 
 REXCVAR_DEFINE_INT32(frame_rate_limit, 0, "Graphics",
-                     "Caps the frame rate to this many frames per second. Paces the guest's own "
+                     "Frames per second of the game and of the picture. Paces the guest's own "
                      "Update+Render+Present tick (see ThrottleGuestTickRate in "
                      "xboxkrnl_video.cpp); the host presents each guest frame as it arrives, so "
-                     "this one limiter sets the displayed frame rate too. 0 = the guest ticks at "
-                     "a safe 30Hz default. Some of the game's own gameplay timing math assumes a "
-                     "fixed ~30Hz cadence and doesn't automatically scale with a higher rate.")
+                     "this one limiter sets the displayed frame rate too. 0 does not remove the "
+                     "limit: the game runs at the console's 30 FPS. A game that scales its "
+                     "movement by the frame time keeps its speed at any rate; one that counts "
+                     "frames does not.")
     .range(0, 1000)
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
 

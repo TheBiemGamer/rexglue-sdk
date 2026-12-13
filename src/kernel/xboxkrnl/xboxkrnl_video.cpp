@@ -72,8 +72,9 @@
 // the guest ticks at the safe console-authentic 30Hz regardless of host present rate; setting
 // frame_rate_limit=N raises both the host present cap and the guest tick rate to N together, the
 // same tradeoff the Cemu (Wii U) build's graphic-pack FPS mod makes with its single vsyncFrequency
-// setting -- movement/timing math that assumes 30Hz can scale with N, this cvar alone doesn't fix
-// that, see the 0x820D011C constant noted above for where such a fix would need to go.
+// setting. A title may still have its own limit on the frame time: Giants clamps it to at least
+// 1/120 s (sub_8223C6C0), which GiantsRecomp lifts with a midasm hook, see its
+// src/hooks/step_floor_hook.cpp.
 REXCVAR_DECLARE(int32_t, frame_rate_limit);
 
 namespace {
