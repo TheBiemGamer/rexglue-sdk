@@ -1470,6 +1470,8 @@ void Presenter::UpdateSurfacePaintConnectionFromUIThread(bool* repaint_needed_ou
           surface_paint_connection_has_implicit_vsync_ = is_vsync_implicit;
           surface_width_in_paint_connection_ = surface_width;
           surface_height_in_paint_connection_ = surface_height;
+          surface_size_.store(uint64_t(surface_width) << 32 | surface_height,
+                              std::memory_order_relaxed);
           if (!is_reconnect) {
             *repaint_needed_out = true;
           }
