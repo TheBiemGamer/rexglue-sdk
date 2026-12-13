@@ -266,6 +266,9 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   VkPipelineLayout resolve_copy_pipeline_layout_ = VK_NULL_HANDLE;
   static const ResolveCopyShaderCode
       kResolveCopyShaders[size_t(draw_util::ResolveCopyShaderIndex::kCount)];
+  // Built with XE_EDRAM_TILE_COUNT 4096 (tools/build_vulkan_edram_shaders.sh).
+  static const ResolveCopyShaderCode
+      kResolveCopyShaders4096[size_t(draw_util::ResolveCopyShaderIndex::kCount)];
   std::array<VkPipeline, size_t(draw_util::ResolveCopyShaderIndex::kCount)>
       resolve_copy_pipelines_{};
 
@@ -392,14 +395,14 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
 
     // Same as RenderTargetKey::pitch_tiles_at_32bpp.
     uint32_t pitch_tiles_at_32bpp : 8;  // 8
-    // [0, 2047].
-    uint32_t depth_base_tiles : xenos::kEdramBaseTilesBits;    // 19
-    uint32_t color_0_base_tiles : xenos::kEdramBaseTilesBits;  // 30
+    // [0, 4095].
+    uint32_t depth_base_tiles : xenos::kEdramBaseTilesBitsMax;    // 19
+    uint32_t color_0_base_tiles : xenos::kEdramBaseTilesBitsMax;  // 30
 
-    uint32_t color_1_base_tiles : xenos::kEdramBaseTilesBits;  // 43
-    uint32_t color_2_base_tiles : xenos::kEdramBaseTilesBits;  // 54
+    uint32_t color_1_base_tiles : xenos::kEdramBaseTilesBitsMax;  // 43
+    uint32_t color_2_base_tiles : xenos::kEdramBaseTilesBitsMax;  // 54
 
-    uint32_t color_3_base_tiles : xenos::kEdramBaseTilesBits;  // 75
+    uint32_t color_3_base_tiles : xenos::kEdramBaseTilesBitsMax;  // 75
 
     // Including all the padding, for a stable hash.
     FramebufferKey() { Reset(); }
@@ -590,7 +593,9 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
       // + 1 bit because this is a signed difference between two EDRAM bases.
       // 0 for host_depth_source_is_copy (ignored in this case anyway as
       // destination == source anyway).
-      int32_t source_to_dest : xenos::kEdramBaseTilesBits + 1;
+      // With a 4096-tile EDRAM the difference is stored modulo 4096: the shader
+      // wraps the sum at the EDRAM tile count, so the result is the same.
+      int32_t source_to_dest : xenos::kEdramBaseTilesBitsMax;
     };
     TransferAddressConstant() : constant(0) { static_assert_size(*this, sizeof(constant)); }
     bool operator==(const TransferAddressConstant& other_constant) const {
@@ -695,8 +700,8 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
     struct {
       // May be beyond the EDRAM tile count in case of EDRAM addressing
       // wrapping, thus + 1 bit.
-      uint32_t dispatch_first_tile : xenos::kEdramBaseTilesBits + 1;
-      uint32_t source_base_tiles : xenos::kEdramBaseTilesBits;
+      uint32_t dispatch_first_tile : xenos::kEdramBaseTilesBitsMax + 1;
+      uint32_t source_base_tiles : xenos::kEdramBaseTilesBitsMax;
     };
     DumpOffsets() : offsets(0) { static_assert_size(*this, sizeof(offsets)); }
     bool operator==(const DumpOffsets& other_offsets) const {

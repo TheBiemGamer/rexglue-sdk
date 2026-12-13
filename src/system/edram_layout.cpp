@@ -7,8 +7,8 @@
 
 REXCVAR_DEFINE_INT32(edram_tile_count, 2048, "GPU",
                      "Emulated EDRAM size in 80x16-sample tiles: 2048 (the real Xbox 360) or 4096 "
-                     "for render sizes whose surfaces don't fit. 4096 is only supported by the "
-                     "D3D12 backend.");
+                     "for render sizes whose surfaces don't fit. 4096 needs D3D12, or Vulkan with "
+                     "host render targets.");
 
 namespace rex::graphics {
 
