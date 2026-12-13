@@ -363,6 +363,13 @@ class Presenter {
   // multiple at the same time, and it should acquire the latest guest output
   // image via ConsumeGuestOutput.
   virtual bool CaptureGuestOutput(RawImage& image_out) = 0;
+  // Size in pixels of the surface painted to, as of the last (re)connection. Any thread.
+  bool GetSurfaceSize(uint32_t& width_out, uint32_t& height_out) const {
+    uint64_t size = surface_size_.load(std::memory_order_relaxed);
+    width_out = uint32_t(size >> 32);
+    height_out = uint32_t(size);
+    return width_out && height_out;
+  }
   const GuestOutputPaintConfig& GetGuestOutputPaintConfigFromUIThread() const {
     return guest_output_paint_config_;
   }
@@ -919,6 +926,8 @@ class Presenter {
   // painting.
   uint32_t surface_width_in_paint_connection_ = 0;
   uint32_t surface_height_in_paint_connection_ = 0;
+  // Copy of the two above, packed so other threads read a consistent pair.
+  std::atomic<uint64_t> surface_size_{0};
 
   // Can be set by both the UI thread and the guest output thread before doing
   // window_->RequestPaint() - whether an extra painting (preceded by
