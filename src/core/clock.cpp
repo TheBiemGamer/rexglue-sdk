@@ -10,6 +10,7 @@
  */
 
 #include <algorithm>
+#include <atomic>
 #include <limits>
 #include <mutex>
 
@@ -41,6 +42,12 @@ uint64_t last_guest_tick_count_ = 0;
 uint64_t last_host_tick_count_ = Clock::QueryHostTickCount();
 // Mutex to ensure last_host_tick_count_ and last_guest_tick_count_ are in sync
 std::mutex tick_mutex_;
+std::atomic<bool> guest_clock_manual_{false};
+// Manual mode: frame clock = last_guest_tick_count_ + guest_frame_offset_; unpinned threads see
+// at least guest_background_view_.
+uint64_t guest_frame_offset_ = 0;
+uint64_t guest_background_view_ = 0;
+thread_local bool thread_pinned_ = false;
 
 void RecomputeGuestTickScalar() {
   // Create a rational number with numerator (first) and denominator (second)
@@ -65,6 +72,12 @@ void RecomputeGuestTickScalar() {
 // Return a copy of the value so locking is reduced.
 uint64_t UpdateGuestClock() {
   uint64_t host_tick_count = Clock::QueryHostTickCount();
+
+  if (guest_clock_manual_.load(std::memory_order_acquire)) {
+    std::lock_guard<std::mutex> lock(tick_mutex_);
+    const uint64_t frame_view = last_guest_tick_count_ + guest_frame_offset_;
+    return thread_pinned_ ? frame_view : std::max(frame_view, guest_background_view_);
+  }
 
   if (REXCVAR_GET(clock_no_scaling)) {
     // Nothing to update, calculate on the fly
@@ -183,6 +196,35 @@ void Clock::SetGuestSystemTime(uint64_t system_time) {
   // Query the filetime offset to calculate a new base time.
   auto guest_system_time_offset = QueryGuestSystemTimeOffset();
   guest_system_time_base_ = system_time - guest_system_time_offset;
+}
+
+void Clock::SetManualGuestClock(uint64_t guest_ticks) {
+  std::lock_guard<std::mutex> lock(tick_mutex_);
+  last_guest_tick_count_ = guest_ticks;
+  guest_clock_manual_.store(true, std::memory_order_release);
+}
+
+void Clock::AdvanceGuestTicks(uint64_t guest_ticks) {
+  std::lock_guard<std::mutex> lock(tick_mutex_);
+  last_guest_tick_count_ += guest_ticks;
+}
+
+void Clock::AdvanceGuestBackgroundTicks(uint64_t guest_ticks) {
+  std::lock_guard<std::mutex> lock(tick_mutex_);
+  guest_background_view_ =
+      std::max(guest_background_view_, last_guest_tick_count_ + guest_frame_offset_) + guest_ticks;
+}
+
+uint64_t Clock::guest_background_lead() {
+  std::lock_guard<std::mutex> lock(tick_mutex_);
+  const uint64_t frame_view = last_guest_tick_count_ + guest_frame_offset_;
+  return guest_background_view_ > frame_view ? guest_background_view_ - frame_view : 0;
+}
+
+void Clock::PinThreadGuestClock(uint64_t offset) {
+  std::lock_guard<std::mutex> lock(tick_mutex_);
+  guest_frame_offset_ += offset;
+  thread_pinned_ = true;
 }
 
 uint32_t Clock::ScaleGuestDurationMillis(uint32_t guest_ms) {

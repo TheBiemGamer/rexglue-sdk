@@ -79,6 +79,20 @@ class Clock {
   // Sets the system time of the guest.
   static void SetGuestSystemTime(uint64_t system_time);
 
+  // Stops guest time at the given tick count; from then on only AdvanceGuestTicks moves it.
+  // For repeatable runs, where guest time must follow frames instead of the host clock.
+  static void SetManualGuestClock(uint64_t guest_ticks);
+  static void AdvanceGuestTicks(uint64_t guest_ticks);
+  // In manual mode: moves time ahead for every thread except pinned ones, so loaders that wait
+  // on time progress during a load. Those threads then hold still until the frame clock catches
+  // up, so afterwards every thread reads the same time again.
+  static void AdvanceGuestBackgroundTicks(uint64_t guest_ticks);
+  // How far unpinned threads are ahead of the frame clock.
+  static uint64_t guest_background_lead();
+  // Adds offset to the frame clock for every thread and makes the calling thread ignore
+  // background ticks. offset must be at least guest_background_lead() to keep clocks monotonic.
+  static void PinThreadGuestClock(uint64_t offset);
+
   // Scales a time duration in milliseconds, from guest time.
   static uint32_t ScaleGuestDurationMillis(uint32_t guest_ms);
   // Scales a time duration in 100ns ticks like FILETIME, from guest time.
