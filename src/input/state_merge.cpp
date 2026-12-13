@@ -12,6 +12,7 @@
 #include <rex/input/state_merge.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 namespace rex::input {
@@ -52,6 +53,31 @@ bool IsNeutral(const X_INPUT_GAMEPAD& gamepad) {
   }
   return !PastDeadzone(gamepad.thumb_lx) && !PastDeadzone(gamepad.thumb_ly) &&
          !PastDeadzone(gamepad.thumb_rx) && !PastDeadzone(gamepad.thumb_ry);
+}
+
+void ApplyStickDeadzone(int16_t& x, int16_t& y, double deadzone) {
+  if (deadzone <= 0.0) {
+    return;
+  }
+  const double fx = x / 32767.0, fy = y / 32767.0;
+  const double mag = std::sqrt(fx * fx + fy * fy);
+  if (mag <= deadzone || deadzone >= 1.0) {
+    x = y = 0;
+    return;
+  }
+  const double scale = std::min((mag - deadzone) / (1.0 - deadzone), 1.0) / mag;
+  x = static_cast<int16_t>(std::clamp(std::lround(fx * scale * 32767.0), -32768L, 32767L));
+  y = static_cast<int16_t>(std::clamp(std::lround(fy * scale * 32767.0), -32768L, 32767L));
+}
+
+uint16_t RemapButtons(uint16_t buttons, const std::array<uint16_t, 16>& map) {
+  uint16_t out = 0;
+  for (int i = 0; i < 16; ++i) {
+    if (buttons & (1u << i)) {
+      out |= map[i];
+    }
+  }
+  return out;
 }
 
 void ActiveDeviceTracker::Observe(uint32_t user_index, DeviceId id,

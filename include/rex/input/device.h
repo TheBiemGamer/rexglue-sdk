@@ -28,6 +28,7 @@ struct DeviceInfo {
   std::string name;
   std::string guid;
   bool synthetic = false;  // keyboard/mouse emulation or the NOP stand-in
+  bool keyboard = false;   // keys already pick their pad button, so controller remaps skip it
 };
 
 }  // namespace rex::input
