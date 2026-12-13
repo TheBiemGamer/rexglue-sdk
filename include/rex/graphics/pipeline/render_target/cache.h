@@ -225,6 +225,10 @@ class RenderTargetCache {
     assert_not_zero(draw_resolution_scale_y);
   }
 
+  // For backends that only know whether they can emulate the larger EDRAM during Initialize,
+  // before InitializeCommon.
+  void set_edram_layout(EdramLayout edram_layout) { edram_layout_ = edram_layout; }
+
   const RegisterFile& register_file() const { return register_file_; }
 
   virtual bool IsGammaFormatHostStorageSeparate() const = 0;
@@ -617,7 +621,7 @@ class RenderTargetCache {
   const RegisterFile& register_file_;
   uint32_t draw_resolution_scale_x_;
   uint32_t draw_resolution_scale_y_;
-  const EdramLayout edram_layout_;
+  EdramLayout edram_layout_;
 
   DrawExtentEstimator draw_extent_estimator_;
 
