@@ -218,28 +218,10 @@ class Presenter {
       // AMD FidelityFX Super Resolution upsampling, Contrast Adaptive
       // Sharpening otherwise.
       kFsr,
-      // FidelityFX FSR2 selection. Uses the runtime temporal upscaler path
-      // where available; currently still experimental due to limited temporal
-      // inputs in the presenter path.
-      kFsr2,
-      // FidelityFX FSR3 selection. Uses the runtime temporal upscaler path
-      // where available; currently still experimental due to limited temporal
-      // inputs in the presenter path.
-      kFsr3,
 #endif
     };
 
 #if defined(REX_HAS_FIDELITYFX_SDK)
-    enum class FsrQualityMode {
-      // Keep current behavior and use the guest output size as-is.
-      kAuto,
-      kNativeAa,
-      kQuality,
-      kBalanced,
-      kPerformance,
-      kUltraPerformance,
-    };
-
     // This value is used as a lerp factor.
     static constexpr float kCasAdditionalSharpnessMin = 0.0f;
     static constexpr float kCasAdditionalSharpnessMax = 1.0f;
@@ -295,11 +277,6 @@ class Presenter {
           std::min(kFsrSharpnessReductionMax,
                    std::max(kFsrSharpnessReductionMin, new_fsr_sharpness_reduction));
     }
-
-    FsrQualityMode GetFsrQualityMode() const { return fsr_quality_mode_; }
-    void SetFsrQualityMode(FsrQualityMode new_fsr_quality_mode) {
-      fsr_quality_mode_ = new_fsr_quality_mode;
-    }
 #endif  // defined(REX_HAS_FIDELITYFX_SDK)
 
     // Very tiny effect, but highly noticeable, for instance, on the sky in the
@@ -319,7 +296,6 @@ class Presenter {
     float cas_additional_sharpness_ = kCasAdditionalSharpnessDefault;
     uint32_t fsr_max_upsampling_passes_ = kFsrMaxUpscalingPassesMax;
     float fsr_sharpness_reduction_ = kFsrSharpnessReductionDefault;
-    FsrQualityMode fsr_quality_mode_ = FsrQualityMode::kAuto;
 #endif
     bool dither_ = false;
   };
