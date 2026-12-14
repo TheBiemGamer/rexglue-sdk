@@ -273,6 +273,8 @@ class Window {
   // by the implementation (including from SetFullscreen itself).
   bool IsFullscreen() const { return fullscreen_; }
   void SetFullscreen(bool new_fullscreen);
+  // A fullscreen or maximized window takes this size when it goes back to normal.
+  void SetDesiredLogicalSize(uint32_t new_desired_logical_width, uint32_t new_desired_logical_height);
 
   // Desired state stored by the common Window, externally modifiable, read-only
   // in the implementation.
@@ -514,6 +516,7 @@ class Window {
   // ApplyNew* means that the value has actually been changed to something
   // different than it was previously.
   virtual void ApplyNewFullscreen() {}
+  virtual void ApplyNewDesiredLogicalSize() {}
   virtual void ApplyNewTitle() {}
   // can_apply_state_in_current_phase whether the window is in a life cycle
   // phase that would normally accept Apply calls (the native window surely

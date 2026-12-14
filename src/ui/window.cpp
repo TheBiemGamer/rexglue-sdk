@@ -63,8 +63,9 @@ REXCVAR_DEFINE_INT32(video_mode_height, 720, "Display", "Guest video mode height
 
 REXCVAR_DEFINE_STRING(resolution, "", "Graphics",
                       "Common resolution preset for both guest video mode and startup window (for "
-                      "example: 720p, 1080p, 1440p, 4k, 1280x720)")
-    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+                      "example: 720p, 1080p, 1440p, 4k, 1280x720). A change resizes the window at "
+                      "once; the guest video mode follows after a restart")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
 REXCVAR_DEFINE_DOUBLE(video_mode_refresh_rate, 60.0, "Display",
                       "Guest video mode refresh rate in Hz")
@@ -290,6 +291,19 @@ void Window::SetFullscreen(bool new_fullscreen) {
   ApplyNewFullscreen();
   if (destruction_receiver.IsWindowDestroyedOrStateInapplicable()) {
     return;
+  }
+}
+
+void Window::SetDesiredLogicalSize(uint32_t new_desired_logical_width,
+                                   uint32_t new_desired_logical_height) {
+  if (desired_logical_width_ == new_desired_logical_width &&
+      desired_logical_height_ == new_desired_logical_height) {
+    return;
+  }
+  desired_logical_width_ = new_desired_logical_width;
+  desired_logical_height_ = new_desired_logical_height;
+  if (CanApplyState()) {
+    ApplyNewDesiredLogicalSize();
   }
 }
 

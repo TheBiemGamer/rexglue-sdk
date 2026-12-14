@@ -14,6 +14,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <mutex>
+#include <set>
 
 #include <rex/assert.h>
 #include <rex/audio/conversion.h>
@@ -32,7 +34,7 @@ REXCVAR_DEFINE_STRING(audio_channels, "auto", "Audio",
                       "Output channels: auto (5.1 on a surround device, else stereo) or stereo "
                       "(always mixes 5.1 down to two channels, e.g. for headphones on an output "
                       "the system has set up as 5.1 or 7.1, which would lose the center channel)")
-    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
 namespace rex::audio {
 namespace {
@@ -47,6 +49,17 @@ void SetOutputTap(OutputTap tap, void* user) {
 }  // namespace rex::audio
 
 namespace rex::audio::sdl {
+
+namespace {
+struct DriverList {
+  std::mutex mutex;
+  std::set<SDLAudioDriver*> drivers;
+};
+DriverList& LiveDrivers() {
+  static DriverList list;
+  return list;
+}
+}  // namespace
 
 SDLAudioDriver::SDLAudioDriver(memory::Memory* memory, rex::thread::Semaphore* semaphore)
     : AudioDriver(memory), semaphore_(semaphore) {}
@@ -68,7 +81,30 @@ bool SDLAudioDriver::Initialize() {
     return false;
   }
   sdl_initialized_ = true;
+  if (!OpenStream()) return false;
+  // audio_channels applies live: each open driver reopens its stream with the new channel count.
+  static std::once_flag registered;
+  std::call_once(registered, [] {
+    rex::cvar::RegisterChangeCallback("audio_channels", [](std::string_view, std::string_view) {
+      std::lock_guard lock(LiveDrivers().mutex);
+      for (SDLAudioDriver* driver : LiveDrivers().drivers) driver->Reopen();
+    });
+  });
+  std::lock_guard lock(LiveDrivers().mutex);
+  LiveDrivers().drivers.insert(this);
+  return true;
+}
 
+void SDLAudioDriver::Reopen() {
+  if (sdl_stream_) {
+    // Returns after a running callback has finished, so the old channel count is no longer in use.
+    SDL_DestroyAudioStream(sdl_stream_);
+    sdl_stream_ = nullptr;
+  }
+  if (!OpenStream()) REXAPU_ERROR("Could not reopen the audio output with the new channel setting");
+}
+
+bool SDLAudioDriver::OpenStream() {
   SDL_AudioSpec desired_spec = {};
   SDL_AudioSpec obtained_spec = {};
   desired_spec.freq = frame_frequency_;
@@ -184,6 +220,10 @@ uint32_t SDLAudioDriver::wanted_queued_frames() const {
 }
 
 void SDLAudioDriver::Shutdown() {
+  {
+    std::lock_guard lock(LiveDrivers().mutex);
+    LiveDrivers().drivers.erase(this);
+  }
   if (sdl_stream_) {
     SDL_DestroyAudioStream(sdl_stream_);
     sdl_stream_ = nullptr;

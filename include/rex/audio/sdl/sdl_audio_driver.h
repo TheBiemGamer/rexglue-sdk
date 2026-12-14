@@ -31,10 +31,13 @@ class SDLAudioDriver : public AudioDriver {
   void SubmitFrame(uint32_t frame_ptr) override;
   uint32_t wanted_queued_frames() const override;
   void Shutdown();
+  // Opens the output again, for a new audio_channels value.
+  void Reopen();
 
  protected:
   static void SDLCallback(void* userdata, SDL_AudioStream* stream, int additional_amount,
                           int total_amount);
+  bool OpenStream();
 
   rex::thread::Semaphore* semaphore_ = nullptr;
 
