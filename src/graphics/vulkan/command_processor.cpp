@@ -6679,8 +6679,9 @@ bool VulkanCommandProcessor::UpdateBindings(const VulkanShader* vertex_shader,
               &regs[XE_GPU_REG_SHADER_CONSTANT_256_X + (i << 8) + (float_constant_index << 2)],
               sizeof(float) * 4);
           if (apply_overrides) {
-            rex::graphics::ApplyPixelConstantOverrides(pixel_hash, (i << 6) + float_constant_index,
-                                                       reinterpret_cast<float*>(mapping));
+            rex::graphics::ApplyPixelConstantOverrides(
+                pixel_hash, (i << 6) + float_constant_index, reinterpret_cast<float*>(mapping),
+                reinterpret_cast<const float*>(&regs[XE_GPU_REG_SHADER_CONSTANT_000_X]));
           }
           mapping += sizeof(float) * 4;
         }

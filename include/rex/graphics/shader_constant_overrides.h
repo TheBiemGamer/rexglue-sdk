@@ -28,7 +28,14 @@ uint64_t PixelConstantOverrideGeneration();
 // True when a callback or a debug override exists for this hash.
 bool HasPixelConstantOverrides(uint64_t ucode_hash);
 // Applies the registered callback and any debug overrides for this hash to one constant.
-void ApplyPixelConstantOverrides(uint64_t ucode_hash, uint32_t index, float xyzw[4]);
+// `vertex_float_constants` is the guest's c0..c255 vertex register file at this draw (1024 floats).
+void ApplyPixelConstantOverrides(uint64_t ucode_hash, uint32_t index, float xyzw[4],
+                                 const float* vertex_float_constants = nullptr);
+
+// Inside a PixelConstantOverride callback: the guest's vertex shader float constant register
+// (c0..c255) as it stands at this draw, for values only the vertex stage gets (fog, for example).
+// False outside a callback or when the backend did not pass the registers.
+bool VertexFloatConstantAtDraw(uint32_t index, float xyzw[4]);
 
 struct DebugPixelConstantOverride {
   uint64_t hash;

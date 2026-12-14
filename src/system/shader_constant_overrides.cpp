@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <charconv>
+#include <cstring>
 #include <mutex>
 #include <shared_mutex>
 #include <string>
@@ -28,6 +29,7 @@ std::atomic<uint64_t> g_generation{1};
 // Whether any override is there (callbacks or debug ones): without, the per-draw questions need no
 // lock (set under the unique lock).
 std::atomic<bool> g_any{false};
+thread_local const float* t_vertex_constants = nullptr;
 
 // Debug overrides, re-parsed when the setting string changes.
 std::string g_debug_text;
@@ -104,14 +106,23 @@ bool HasPixelConstantOverrides(uint64_t ucode_hash) {
   return false;
 }
 
-void ApplyPixelConstantOverrides(uint64_t ucode_hash, uint32_t index, float xyzw[4]) {
+void ApplyPixelConstantOverrides(uint64_t ucode_hash, uint32_t index, float xyzw[4],
+                                 const float* vertex_float_constants) {
   std::shared_lock lock(g_mutex);
   if (auto it = g_callbacks.find(ucode_hash); it != g_callbacks.end() && it->second.fn) {
+    t_vertex_constants = vertex_float_constants;
     it->second.fn(index, xyzw, it->second.user);
+    t_vertex_constants = nullptr;
   }
   for (const auto& d : g_debug) {
     if (d.hash == ucode_hash && d.index == index) xyzw[d.component] = d.value;
   }
+}
+
+bool VertexFloatConstantAtDraw(uint32_t index, float xyzw[4]) {
+  if (!t_vertex_constants || index > 255) return false;
+  std::memcpy(xyzw, t_vertex_constants + 4 * index, 4 * sizeof(float));
+  return true;
 }
 
 std::vector<DebugPixelConstantOverride> ParseDebugPixelConstantOverrides(std::string_view text) {

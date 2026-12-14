@@ -4616,7 +4616,8 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
           if (apply_overrides) {
             rex::graphics::ApplyPixelConstantOverrides(
                 pixel_hash, (i << 6) + float_constant_index,
-                reinterpret_cast<float*>(float_constants));
+                reinterpret_cast<float*>(float_constants),
+                reinterpret_cast<const float*>(&regs[XE_GPU_REG_SHADER_CONSTANT_000_X]));
           }
           float_constants += 4 * sizeof(float);
         }
