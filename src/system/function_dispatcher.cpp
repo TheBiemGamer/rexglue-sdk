@@ -13,6 +13,8 @@
  *              role as a function dispatch table rather than a CPU emulator.
  */
 
+#include <algorithm>
+
 #include <rex/assert.h>
 #include <rex/dbg.h>
 #include <rex/logging.h>
@@ -247,6 +249,30 @@ uint32_t FunctionDispatcher::FindCallerModuleBase(uint32_t guest_address) {
     return mod->code_base;
   }
   return 0;
+}
+
+std::optional<std::pair<uint32_t, uint64_t>> FunctionDispatcher::NearestGuestFunction(
+    uint64_t host_pc) {
+  std::lock_guard<std::recursive_mutex> lock(dispatch_mutex_);
+  if (host_starts_table_size_ != function_table_.size()) {
+    host_starts_table_size_ = function_table_.size();
+    host_starts_.clear();
+    host_starts_.reserve(function_table_.size());
+    for (const auto& [guest, func] : function_table_) {
+      if (func)
+        host_starts_.emplace_back(reinterpret_cast<uint64_t>(func), guest);
+    }
+    std::sort(host_starts_.begin(), host_starts_.end());
+  }
+  auto it = std::upper_bound(host_starts_.begin(), host_starts_.end(),
+                             std::make_pair(host_pc, UINT32_MAX));
+  if (it == host_starts_.begin())
+    return std::nullopt;
+  --it;
+  const uint64_t offset = host_pc - it->first;
+  if (offset >= (1u << 20))
+    return std::nullopt;
+  return std::make_pair(it->second, offset);
 }
 
 bool FunctionDispatcher::SetFunction(uint32_t guest_address, ::PPCFunc* func) {

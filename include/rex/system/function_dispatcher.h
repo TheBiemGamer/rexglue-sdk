@@ -98,6 +98,13 @@ class FunctionDispatcher : public IModuleRegistrar {
   uint32_t FindCallerModuleBase(uint32_t guest_address);
 
   /**
+   * The guest address of the recompiled function whose host code starts nearest below `host_pc`,
+   * and the offset from it; none if no function starts within 1 MB below. A guess: host code of
+   * other helpers can sit between functions.
+   */
+  std::optional<std::pair<uint32_t, uint64_t>> NearestGuestFunction(uint64_t host_pc);
+
+  /**
    * Register a module while recording guest addresses written via SetFunction.
    * `code_base` must equal the value previously passed to InitializeFunctionTable
    * for the same module.
@@ -133,6 +140,9 @@ class FunctionDispatcher : public IModuleRegistrar {
 
   // Host-side function lookup.
   std::unordered_map<uint32_t, ::PPCFunc*> function_table_;
+  // Host start -> guest address for NearestGuestFunction, rebuilt when the table grew.
+  std::vector<std::pair<uint64_t, uint32_t>> host_starts_;
+  size_t host_starts_table_size_ = 0;
 
   // Per-module function table metadata.
   std::vector<ModuleTableInfo> module_tables_;

@@ -10,8 +10,11 @@
  */
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
+#include <mutex>
+#include <set>
 #include <utility>
 
 #include <rex/assert.h>
@@ -1066,6 +1069,24 @@ bool TextureCache::LoadTextureData(Texture& texture) {
   return CommitPreparedTextureLoad(pending_load);
 }
 
+namespace {
+
+// Games re-bind the same bad fetch constant on every draw; one line per distinct constant keeps
+// the information without flooding the log. The cap bounds memory if the constants keep changing.
+bool FirstTimeSeen(const xenos::xe_gpu_texture_fetch_t& fetch) {
+  static std::mutex mutex;
+  static std::set<std::array<uint32_t, 6>> seen;
+  std::lock_guard<std::mutex> lock(mutex);
+  if (seen.size() >= 1024) {
+    return false;
+  }
+  return seen.insert({fetch.dword_0, fetch.dword_1, fetch.dword_2, fetch.dword_3, fetch.dword_4,
+                      fetch.dword_5})
+      .second;
+}
+
+}  // namespace
+
 void TextureCache::BindingInfoFromFetchConstant(const xenos::xe_gpu_texture_fetch_t& fetch,
                                                 TextureKey& key_out, uint8_t* swizzled_signs_out) {
   // Reset the key and the signedness.
@@ -1081,18 +1102,23 @@ void TextureCache::BindingInfoFromFetchConstant(const xenos::xe_gpu_texture_fetc
       if (REXCVAR_GET(gpu_allow_invalid_fetch_constants)) {
         break;
       }
-      REXGPU_WARN(
-          "Texture fetch constant ({:08X} {:08X} {:08X} {:08X} {:08X} {:08X}) "
-          "has \"invalid\" type! This is incorrect behavior, but you can try "
-          "bypassing this by launching Xenia with "
-          "--gpu_allow_invalid_fetch_constants=true.",
-          fetch.dword_0, fetch.dword_1, fetch.dword_2, fetch.dword_3, fetch.dword_4, fetch.dword_5);
+      if (FirstTimeSeen(fetch)) {
+        REXGPU_WARN(
+            "Texture fetch constant ({:08X} {:08X} {:08X} {:08X} {:08X} {:08X}) "
+            "has \"invalid\" type, texture skipped (logged once per constant). Set "
+            "gpu_allow_invalid_fetch_constants=true to use it anyway.",
+            fetch.dword_0, fetch.dword_1, fetch.dword_2, fetch.dword_3, fetch.dword_4,
+            fetch.dword_5);
+      }
       return;
     default:
-      REXGPU_WARN(
-          "Texture fetch constant ({:08X} {:08X} {:08X} {:08X} {:08X} {:08X}) "
-          "is completely invalid!",
-          fetch.dword_0, fetch.dword_1, fetch.dword_2, fetch.dword_3, fetch.dword_4, fetch.dword_5);
+      if (FirstTimeSeen(fetch)) {
+        REXGPU_WARN(
+            "Texture fetch constant ({:08X} {:08X} {:08X} {:08X} {:08X} {:08X}) "
+            "is completely invalid (logged once per constant)!",
+            fetch.dword_0, fetch.dword_1, fetch.dword_2, fetch.dword_3, fetch.dword_4,
+            fetch.dword_5);
+      }
       return;
   }
 
