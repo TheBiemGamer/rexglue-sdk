@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <ctime>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -139,6 +141,12 @@ class ContentPackage {
   uint32_t license_ = 0;
 };
 
+// Moves a replaced save (`from`) to backup_dir/<local time>/ and keeps the newest `keep` there.
+// Returns the new folder, or empty if nothing moved.
+std::filesystem::path KeepSaveBackup(const std::filesystem::path& from,
+                                     const std::filesystem::path& backup_dir, size_t keep,
+                                     std::time_t when);
+
 class ContentManager {
  public:
   ContentManager(KernelState* kernel_state, const std::filesystem::path& root_path);
@@ -204,7 +212,7 @@ class ContentManager {
                                                    string::string_key_case::Hash>::iterator it);
 
   // ReplaceContent's bookkeeping, under root_path_/save-backup/: pending/<id>/ holds an old
-  // package (package/, header) until the new one is closed, previous/<id>/ the last replaced one.
+  // package (package/, header) until the new one is closed; then it moves to Backups/Saves/.
   std::filesystem::path SaveBackupPath(const char* kind, const std::string& id) const;
   void CommitReplacement(const std::string& id);
   void RecoverInterruptedReplacements();
