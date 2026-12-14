@@ -35,6 +35,7 @@
 #include <rex/system/gpu_plugin.h>
 #include <rex/system/kernel_state.h>
 #include <rex/system/xthread.h>
+#include <rex/graphics/video_mode_util.h>
 #include <rex/ui/graphics_provider.h>
 #include <rex/ui/keybinds.h>
 #include <rex/version.h>
@@ -364,10 +365,19 @@ bool ReXApp::SetupPresentation() {
   if (REXCVAR_GET(fullscreen)) {
     window_->SetFullscreen(true);
   }
+  // A change can come from the guest thread (the game's settings menu); the window is the UI thread's.
   rex::cvar::RegisterChangeCallback("fullscreen", [this](std::string_view, std::string_view value) {
-    if (window_) {
-      window_->SetFullscreen(rex::string::from_string<bool>(value, false));
-    }
+    const bool on = rex::string::from_string<bool>(value, false);
+    app_context().CallInUIThread([this, on] {
+      if (window_) window_->SetFullscreen(on);
+    });
+  });
+  rex::cvar::RegisterChangeCallback("resolution", [this](std::string_view, std::string_view value) {
+    int32_t width = 1280, height = 720;  // the size the window is made with when resolution is empty
+    rex::graphics::video_mode_util::TryParseResolutionPreset(std::string(value), width, height);
+    app_context().CallInUIThread([this, width, height] {
+      if (window_) window_->SetDesiredLogicalSize(uint32_t(width), uint32_t(height));
+    });
   });
   window_->Open();
   if (REXCVAR_GET(hide_idle_cursor)) {

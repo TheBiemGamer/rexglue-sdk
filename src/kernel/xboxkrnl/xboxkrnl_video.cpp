@@ -352,8 +352,10 @@ void VdGetCurrentDisplayInformation_entry(ppc_ptr_t<X_DISPLAY_INFO> display_info
 
 void VdQueryVideoMode(X_VIDEO_MODE* video_mode) {
   // Exposed as CVARs so the guest can observe custom display settings.
-  int32_t configured_width = int32_t(GetConfiguredVideoModeWidth());
-  int32_t configured_height = int32_t(GetConfiguredVideoModeHeight());
+  // Read once: the window size (resolution) changes live, but the game sets up its screen for the
+  // mode it saw first.
+  static const int32_t configured_width = int32_t(GetConfiguredVideoModeWidth());
+  static const int32_t configured_height = int32_t(GetConfiguredVideoModeHeight());
   float refresh_rate_hz = GetConfiguredVideoModeRefreshRate();
 
   // Snap to a resolution the guest actually shipped with. The window and

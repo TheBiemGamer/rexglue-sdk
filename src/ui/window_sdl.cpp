@@ -299,6 +299,18 @@ void WindowSDL::ApplyNewFullscreen() {
   SDL_SetWindowFullscreen(sdl_window_, IsFullscreen());
 }
 
+void WindowSDL::ApplyNewDesiredLogicalSize() {
+  if (!sdl_window_) {
+    return;
+  }
+#if REX_PLATFORM_MAC
+  SDL_SetWindowSize(sdl_window_, int(GetDesiredLogicalWidth()), int(GetDesiredLogicalHeight()));
+#else
+  SDL_SetWindowSize(sdl_window_, int(SizeToPhysical(GetDesiredLogicalWidth())),
+                    int(SizeToPhysical(GetDesiredLogicalHeight())));
+#endif
+}
+
 void WindowSDL::ApplyNewTitle() {
   if (!sdl_window_) {
     return;
