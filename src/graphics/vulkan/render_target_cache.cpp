@@ -92,6 +92,24 @@ namespace shaders {
 #include "../shaders/vulkan_spirv/resolve_full_64bpp_scaled_cs.h"
 #include "../shaders/vulkan_spirv/resolve_full_8bpp_cs.h"
 #include "../shaders/vulkan_spirv/resolve_full_8bpp_scaled_cs.h"
+#include "../shaders/vulkan_spirv/resolve_fast_32bpp_1x2xmsaa_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_fast_32bpp_1x2xmsaa_scaled_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_fast_32bpp_4xmsaa_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_fast_32bpp_4xmsaa_scaled_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_fast_64bpp_1x2xmsaa_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_fast_64bpp_1x2xmsaa_scaled_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_fast_64bpp_4xmsaa_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_fast_64bpp_4xmsaa_scaled_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_full_128bpp_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_full_128bpp_scaled_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_full_16bpp_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_full_16bpp_scaled_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_full_32bpp_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_full_32bpp_scaled_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_full_64bpp_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_full_64bpp_scaled_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_full_8bpp_4096_cs.h"
+#include "../shaders/vulkan_spirv/resolve_full_8bpp_scaled_4096_cs.h"
 }  // namespace shaders
 
 const VulkanRenderTargetCache::ResolveCopyShaderCode
@@ -119,6 +137,33 @@ const VulkanRenderTargetCache::ResolveCopyShaderCode
          shaders::resolve_full_64bpp_scaled_cs, sizeof(shaders::resolve_full_64bpp_scaled_cs)},
         {shaders::resolve_full_128bpp_cs, sizeof(shaders::resolve_full_128bpp_cs),
          shaders::resolve_full_128bpp_scaled_cs, sizeof(shaders::resolve_full_128bpp_scaled_cs)},
+};
+
+const VulkanRenderTargetCache::ResolveCopyShaderCode
+    VulkanRenderTargetCache::kResolveCopyShaders4096[size_t(
+        draw_util::ResolveCopyShaderIndex::kCount)] = {
+        {shaders::resolve_fast_32bpp_1x2xmsaa_4096_cs, sizeof(shaders::resolve_fast_32bpp_1x2xmsaa_4096_cs),
+         shaders::resolve_fast_32bpp_1x2xmsaa_scaled_4096_cs,
+         sizeof(shaders::resolve_fast_32bpp_1x2xmsaa_scaled_4096_cs)},
+        {shaders::resolve_fast_32bpp_4xmsaa_4096_cs, sizeof(shaders::resolve_fast_32bpp_4xmsaa_4096_cs),
+         shaders::resolve_fast_32bpp_4xmsaa_scaled_4096_cs,
+         sizeof(shaders::resolve_fast_32bpp_4xmsaa_scaled_4096_cs)},
+        {shaders::resolve_fast_64bpp_1x2xmsaa_4096_cs, sizeof(shaders::resolve_fast_64bpp_1x2xmsaa_4096_cs),
+         shaders::resolve_fast_64bpp_1x2xmsaa_scaled_4096_cs,
+         sizeof(shaders::resolve_fast_64bpp_1x2xmsaa_scaled_4096_cs)},
+        {shaders::resolve_fast_64bpp_4xmsaa_4096_cs, sizeof(shaders::resolve_fast_64bpp_4xmsaa_4096_cs),
+         shaders::resolve_fast_64bpp_4xmsaa_scaled_4096_cs,
+         sizeof(shaders::resolve_fast_64bpp_4xmsaa_scaled_4096_cs)},
+        {shaders::resolve_full_8bpp_4096_cs, sizeof(shaders::resolve_full_8bpp_4096_cs),
+         shaders::resolve_full_8bpp_scaled_4096_cs, sizeof(shaders::resolve_full_8bpp_scaled_4096_cs)},
+        {shaders::resolve_full_16bpp_4096_cs, sizeof(shaders::resolve_full_16bpp_4096_cs),
+         shaders::resolve_full_16bpp_scaled_4096_cs, sizeof(shaders::resolve_full_16bpp_scaled_4096_cs)},
+        {shaders::resolve_full_32bpp_4096_cs, sizeof(shaders::resolve_full_32bpp_4096_cs),
+         shaders::resolve_full_32bpp_scaled_4096_cs, sizeof(shaders::resolve_full_32bpp_scaled_4096_cs)},
+        {shaders::resolve_full_64bpp_4096_cs, sizeof(shaders::resolve_full_64bpp_4096_cs),
+         shaders::resolve_full_64bpp_scaled_4096_cs, sizeof(shaders::resolve_full_64bpp_scaled_4096_cs)},
+        {shaders::resolve_full_128bpp_4096_cs, sizeof(shaders::resolve_full_128bpp_4096_cs),
+         shaders::resolve_full_128bpp_scaled_4096_cs, sizeof(shaders::resolve_full_128bpp_scaled_4096_cs)},
 };
 
 const VulkanRenderTargetCache::TransferPipelineLayoutInfo
@@ -194,10 +239,6 @@ VulkanRenderTargetCache::~VulkanRenderTargetCache() {
 }
 
 bool VulkanRenderTargetCache::Initialize(uint32_t shared_memory_binding_count) {
-  if (RequestedEdramLayout().is_extended()) {
-    REXGPU_WARN("edram_tile_count 4096 is only supported by the D3D12 backend; using 2048");
-  }
-  SetActiveEdramLayout(edram_layout());
   const ui::vulkan::VulkanDevice* const vulkan_device = command_processor_.GetVulkanDevice();
   const ui::vulkan::VulkanInstance::Functions& ifn = vulkan_device->vulkan_instance()->functions();
   const VkPhysicalDevice physical_device = vulkan_device->physical_device();
@@ -338,6 +379,23 @@ bool VulkanRenderTargetCache::Initialize(uint32_t shared_memory_binding_count) {
       return false;
     }
   }
+  if (RequestedEdramLayout().is_extended()) {
+    const EdramLayout extended = RequestedEdramLayout();
+    const uint64_t buffer_bytes =
+        uint64_t(extended.size_bytes()) * draw_resolution_scale_x() * draw_resolution_scale_y();
+    if (path_ != Path::kHostRenderTargets) {
+      // The FSI shaders and translator still address 2048 tiles.
+      REXGPU_WARN("edram_tile_count 4096 needs the host render target path; using 2048");
+    } else if (buffer_bytes > vulkan_device->properties().maxStorageBufferRange) {
+      REXGPU_WARN("edram_tile_count 4096 at resolution scale {}x{} exceeds the device's storage "
+                  "buffer range; using 2048",
+                  draw_resolution_scale_x(), draw_resolution_scale_y());
+    } else {
+      set_edram_layout(extended);
+      REXGPU_INFO("Vulkan render target cache: emulating {} EDRAM tiles", extended.tile_count);
+    }
+  }
+  SetActiveEdramLayout(edram_layout());
   VkFormatProperties color_rg16_uint_properties;
   ifn.vkGetPhysicalDeviceFormatProperties(physical_device, VK_FORMAT_R16G16_UINT,
                                           &color_rg16_uint_properties);
@@ -483,8 +541,8 @@ bool VulkanRenderTargetCache::Initialize(uint32_t shared_memory_binding_count) {
   // maxStorageBufferRange.
   if (!ui::vulkan::util::CreateDedicatedAllocationBuffer(
           vulkan_device,
-          VkDeviceSize(xenos::kEdramSizeBytes *
-                       (draw_resolution_scale_x() * draw_resolution_scale_y())),
+          VkDeviceSize(edram_layout().size_bytes()) *
+              (draw_resolution_scale_x() * draw_resolution_scale_y()),
           VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
           ui::vulkan::util::MemoryPurpose::kDeviceLocal, edram_buffer_, edram_buffer_memory_)) {
@@ -622,7 +680,8 @@ bool VulkanRenderTargetCache::Initialize(uint32_t shared_memory_binding_count) {
   for (size_t i = 0; i < size_t(draw_util::ResolveCopyShaderIndex::kCount); ++i) {
     const draw_util::ResolveCopyShaderInfo& resolve_copy_shader_info =
         draw_util::resolve_copy_shader_info[i];
-    const ResolveCopyShaderCode& resolve_copy_shader_code = kResolveCopyShaders[i];
+    const ResolveCopyShaderCode& resolve_copy_shader_code =
+        edram_layout().is_extended() ? kResolveCopyShaders4096[i] : kResolveCopyShaders[i];
     // Somewhat verification whether resolve_copy_shaders_ is up to date.
     assert_true(resolve_copy_shader_code.unscaled && resolve_copy_shader_code.unscaled_size_bytes &&
                 resolve_copy_shader_code.scaled && resolve_copy_shader_code.scaled_size_bytes);
@@ -711,7 +770,8 @@ bool VulkanRenderTargetCache::Initialize(uint32_t shared_memory_binding_count) {
         vulkan_device, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
         std::max(
             ui::vulkan::VulkanUploadBufferPool::kDefaultPageSize,
-            sizeof(float) * 2 * 6 * Transfer::kMaxCutoutBorderRectangles * xenos::kEdramTileCount));
+            sizeof(float) * 2 * 6 * Transfer::kMaxCutoutBorderRectangles *
+                edram_layout().tile_count));
 
     // Transfer vertex shader.
     transfer_passthrough_vertex_shader_ =
@@ -2995,8 +3055,8 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
 
   // Transform the destination 32bpp tile index into the source. After the
   // addition, it may be negative - in which case, the transfer is done across
-  // EDRAM addressing wrapping, and xenos::kEdramTileCount must be added to it,
-  // but `& (xenos::kEdramTileCount - 1)` handles that regardless of the sign.
+  // EDRAM addressing wrapping, and the EDRAM tile count must be added to it,
+  // but `& tile_mask`  handles that regardless of the sign.
   spv::Id source_tile_index = builder.createBinOp(
       spv::OpBitwiseAnd, type_uint,
       builder.createUnaryOp(
@@ -3007,8 +3067,8 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
               builder.createTriOp(spv::OpBitFieldSExtract, type_int,
                                   builder.createUnaryOp(spv::OpBitcast, type_int, address_constant),
                                   builder.makeUintConstant(xenos::kEdramPitchTilesBits * 2),
-                                  builder.makeUintConstant(xenos::kEdramBaseTilesBits + 1)))),
-      builder.makeUintConstant(xenos::kEdramTileCount - 1));
+                                  builder.makeUintConstant(xenos::kEdramBaseTilesBitsMax)))),
+      builder.makeUintConstant(edram_layout().tile_mask()));
   // Split the source 32bpp tile index into X and Y tile index within the source
   // image.
   spv::Id source_pitch_tiles =
@@ -3997,8 +4057,8 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
             // Transform the destination tile index into the host depth source.
             // After the addition, it may be negative - in which case, the
             // transfer is done across EDRAM addressing wrapping, and
-            // xenos::kEdramTileCount must be added to it, but
-            // `& (xenos::kEdramTileCount - 1)` handles that regardless of the
+            // the EDRAM tile count must be added to it, but
+            // `& tile_mask` handles that regardless of the
             // sign.
             spv::Id host_depth_source_tile_index = builder.createBinOp(
                 spv::OpBitwiseAnd, type_uint,
@@ -4012,8 +4072,8 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
                             builder.createUnaryOp(spv::OpBitcast, type_int,
                                                   host_depth_address_constant),
                             builder.makeUintConstant(xenos::kEdramPitchTilesBits * 2),
-                            builder.makeUintConstant(xenos::kEdramBaseTilesBits + 1)))),
-                builder.makeUintConstant(xenos::kEdramTileCount - 1));
+                            builder.makeUintConstant(xenos::kEdramBaseTilesBitsMax)))),
+                builder.makeUintConstant(edram_layout().tile_mask()));
             // Split the host depth source tile index into X and Y tile index
             // within the source image.
             spv::Id host_depth_source_pitch_tiles =
@@ -5570,7 +5630,7 @@ VkPipeline VulkanRenderTargetCache::GetDumpPipeline(DumpPipelineKey key) {
       builder.createAccessChain(spv::StorageClassPushConstant, push_constants, id_vector_temp),
       spv::NoPrecision);
   spv::Id const_edram_base_tiles_bits_plus_1 =
-      builder.makeUintConstant(xenos::kEdramBaseTilesBits + 1);
+      builder.makeUintConstant(xenos::kEdramBaseTilesBitsMax + 1);
   spv::Id edram_tile_index_non_wrapped =
       builder.createBinOp(spv::OpIAdd, type_uint,
                           builder.createTriOp(spv::OpBitFieldUExtract, type_uint, offsets_constant,
@@ -5584,7 +5644,7 @@ VkPipeline VulkanRenderTargetCache::GetDumpPipeline(DumpPipelineKey key) {
       builder.createBinOp(
           spv::OpIMul, type_uint, builder.makeUintConstant(tile_width * tile_height),
           builder.createBinOp(spv::OpBitwiseAnd, type_uint, edram_tile_index_non_wrapped,
-                              builder.makeUintConstant(xenos::kEdramTileCount - 1))),
+                              builder.makeUintConstant(edram_layout().tile_mask()))),
       builder.createBinOp(
           spv::OpIAdd, type_uint,
           builder.createBinOp(spv::OpIMul, type_uint, const_tile_width, tile_sample_y),
@@ -5611,7 +5671,7 @@ VkPipeline VulkanRenderTargetCache::GetDumpPipeline(DumpPipelineKey key) {
       spv::OpISub, type_uint, edram_tile_index_non_wrapped,
       builder.createTriOp(spv::OpBitFieldUExtract, type_uint, offsets_constant,
                           const_edram_base_tiles_bits_plus_1,
-                          builder.makeUintConstant(xenos::kEdramBaseTilesBits)));
+                          builder.makeUintConstant(xenos::kEdramBaseTilesBitsMax)));
   // Split the linear tile index in the source texture into X and Y in tiles.
   spv::Id source_pitch_tiles =
       builder.createTriOp(spv::OpBitFieldUExtract, type_uint, pitches_constant,
