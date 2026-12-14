@@ -19,6 +19,7 @@
 
 #include <rex/graphics/command_processor.h>
 #include <rex/graphics/pipeline/shader/spirv.h>
+#include <rex/graphics/pixel_shader_overrides.h>
 #include <rex/ui/presenter.h>
 
 #include "color_resolve.h"
@@ -426,6 +427,35 @@ class NativeCommandProcessor : public CommandProcessor {
   std::unique_ptr<NativeIndexCache> index_cache_;
   std::unique_ptr<NativeTextureCache> texture_cache_;
   std::unique_ptr<NativeTargetCache> target_cache_;
+
+  // App pixel shader overrides (pixel_shader_overrides.h), in command_processor_overrides.cpp.
+  struct PixelOverrideTexture {
+    VkImage image = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    // Index in the source's textures; the texels are copied in by the next RecordPending.
+    uint32_t source_index = 0;
+    bool upload_recorded = false;
+  };
+  struct PixelOverrideState {
+    std::shared_ptr<const PixelShaderOverride> source;
+    std::vector<PixelOverrideTexture> textures;
+    bool created = false;
+    bool failed = false;
+  };
+  PixelOverrideState* SelectPixelShaderOverride(uint64_t pixel_hash);
+  bool CreatePixelOverrideTextures(PixelOverrideState& state);
+  bool ApplyPixelShaderOverride(Shader::Translation& translation, const PixelOverrideState& state);
+  void BindPixelOverrideTextures(const PixelOverrideState& state, DrawInput& input);
+  void RecordPixelOverrideUploads();
+  void RetirePixelOverrideTextures(std::vector<PixelOverrideTexture>& textures);
+  void DestroyPixelOverrideTextures(bool all);
+  uint64_t pixel_override_generation_ = 0;
+  std::unordered_map<uint64_t, PixelOverrideState> pixel_overrides_;
+  // Trigger shaders (after_ucode_hash) drawn so far this frame.
+  std::vector<uint64_t> pixel_override_triggers_seen_;
+  std::vector<std::pair<uint64_t, PixelOverrideTexture>> pixel_override_retired_;
+  VkSampler pixel_override_sampler_ = VK_NULL_HANDLE;
   // Fast memexport readback: per range list, host-visible slots the GPU copies each draw's
   // output into, read back into guest RAM once their submission has completed. Slots are added
   // when several draws with the same ranges are in flight, up to the limit.

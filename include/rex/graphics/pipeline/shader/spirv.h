@@ -11,6 +11,7 @@
  */
 
 #include <atomic>
+#include <utility>
 #include <vector>
 
 #include <rex/graphics/pipeline/shader/shader.h>
@@ -25,6 +26,19 @@ class SpirvShader : public Shader {
    public:
     explicit SpirvTranslation(SpirvShader& shader, uint64_t modification)
         : Translation(shader, modification) {}
+
+    // For backends without their own translation class: puts an app pixel shader override's
+    // code (pixel_shader_overrides.h) in place of the translated code.
+    void SetAppOverrideBinary(std::vector<uint8_t> binary) {
+      ReplaceTranslatedBinary(std::move(binary));
+      app_override_state_ = AppOverrideState::kApplied;
+    }
+    enum class AppOverrideState : uint8_t { kNone, kApplied, kFailed };
+    AppOverrideState app_override_state() const { return app_override_state_; }
+    void MarkAppOverrideFailed() { app_override_state_ = AppOverrideState::kFailed; }
+
+   private:
+    AppOverrideState app_override_state_ = AppOverrideState::kNone;
   };
 
   explicit SpirvShader(xenos::ShaderType shader_type, uint64_t ucode_data_hash,

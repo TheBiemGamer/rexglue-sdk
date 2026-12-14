@@ -35,7 +35,7 @@ REXCVAR_DEFINE_INT32(native_pipeline_creation_threads, -1, "GPU/Native",
                      "half the logical processors, at most 8; 0 creates them synchronously)")
     .range(-1, 32)
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
-REXCVAR_DEFINE_INT32(pipeline_wait_budget_ms, 4, "GPU",
+REXCVAR_DEFINE_INT32(pipeline_wait_budget_ms, 16, "GPU",
                      "With async shader compilation: how long per frame draws may wait for a "
                      "pipeline still being created before they are skipped (0 = skip at once)")
     .range(0, 50)
@@ -575,6 +575,7 @@ void NativeCommandProcessor::ShutdownContext() {
   pending_kept_images_.clear();
   scratch_input_.Clear();
   // Pending and in-flight draws have released their shared textures by now.
+  DestroyPixelOverrideTextures(true);
   draw_uploads_.reset();
   if (builtin_quad_indices_ != VK_NULL_HANDLE) {
     if (builtin_quad_indices_allocation_ != VK_NULL_HANDLE) {
@@ -1720,6 +1721,10 @@ bool NativeCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t 
   const bool draw_scaled =
       !draw_native_1x && (draw_resolution_scale_x_ > 1 || draw_resolution_scale_y_ > 1);
   Shader::Translation* pixel = nullptr;
+  PixelOverrideState* pixel_override =
+      ps && (AnyPixelShaderOverrides() || !pixel_overrides_.empty())
+          ? SelectPixelShaderOverride(ps->ucode_data_hash())
+          : nullptr;
   if (ps) {
     Translator::Modification pixel_modification(translator_->GetDefaultPixelShaderModification(
         ps->GetDynamicAddressableRegisterCount(program.ps_num_reg)));
@@ -1738,7 +1743,18 @@ bool NativeCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t 
     pixel_modification.pixel.depth_stencil_mode = SelectPixelDepthStencilMode(
         ps->implicit_early_z_write_allowed(), ps->writes_color_target(0),
         draw_util::DoesCoverageDependOnAlpha(regs.Get<reg::RB_COLORCONTROL>()));
-    pixel = ps->GetOrCreateTranslation(pixel_modification.value);
+    if (pixel_override) {
+      pixel_modification.pixel.app_override = 1;
+      pixel = ps->GetOrCreateTranslation(pixel_modification.value);
+      if ((!pixel->is_translated() && !translator_->TranslateAnalyzedShader(*pixel)) ||
+          !pixel->is_valid() || !ApplyPixelShaderOverride(*pixel, *pixel_override)) {
+        pixel_override = nullptr;
+        pixel_modification.pixel.app_override = 0;
+      }
+    }
+    if (!pixel_override) {
+      pixel = ps->GetOrCreateTranslation(pixel_modification.value);
+    }
   }
   auto& vertex = *vs.GetOrCreateTranslation(vertex_modification.value);
   if ((!vertex.is_translated() && !translator_->TranslateAnalyzedShader(vertex)) ||
@@ -1828,6 +1844,9 @@ bool NativeCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t 
   if (!texture_cache_->ReadTextures(vs, true, input, draw_uploads_.get(), clock_.next) ||
       (ps && !texture_cache_->ReadTextures(*ps, false, input, draw_uploads_.get(), clock_.next))) {
     return false;
+  }
+  if (pixel_override) {
+    BindPixelOverrideTextures(*pixel_override, input);
   }
   input.memexport = memexport;
   input.clip_disable = clip_cntl.clip_disable != 0;
@@ -4660,6 +4679,10 @@ void NativeCommandProcessor::WaitForAllSubmissions() {
 }
 
 void NativeCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t width, uint32_t height) {
+  pixel_override_triggers_seen_.clear();
+  if (!pixel_override_retired_.empty()) {
+    DestroyPixelOverrideTextures(false);
+  }
   auto* presenter = graphics_system_->presenter();
   bool swap_scaled = true;
   std::optional<VkExtent2D> resolved_extent;
@@ -4833,6 +4856,7 @@ size_t NativeCommandProcessor::RecordPending() {
   // Clear the fallback textures and move them to the shader-read layout once,
   // before any draw that may sample them.
   texture_cache_->RecordNullTextureInitialization(command_buffer_);
+  RecordPixelOverrideUploads();
   if (!builtin_quad_indices_uploaded_ && builtin_quad_indices_ != VK_NULL_HANDLE) {
     const VkDeviceSize quad_bytes =
         VkDeviceSize(kMaxBuiltinQuadCount * 5 - 1) * sizeof(uint32_t);

@@ -56,6 +56,7 @@ set(REXGPU_XENOS_VULKAN_SOURCES
     vulkan/deferred_command_buffer.cpp
     vulkan/command_processor.cpp
     vulkan/command_processor_overrides.cpp
+    vulkan/glsl_to_spirv.cpp
     vulkan/pipeline_cache.cpp
     vulkan/primitive_processor.cpp
     vulkan/render_target_cache.cpp
@@ -178,6 +179,7 @@ if(REXGLUE_BUILD_NATIVE_GPU)
         native/plugin_main.cpp
         native/graphics_system.cpp
         native/command_processor.cpp
+        native/command_processor_overrides.cpp
         native/color_image.cpp
         native/color_resolve.cpp
         native/depth_resolve.cpp
@@ -189,6 +191,7 @@ if(REXGLUE_BUILD_NATIVE_GPU)
         native/shared_vertex_memory.cpp
         native/target_cache.cpp
         native/texture_cache.cpp
+        vulkan/glsl_to_spirv.cpp
         ${REXGPU_NATIVE_BASE_SOURCES}
         ${REXGPU_XENOS_SPIRV_SOURCES}
     )
@@ -228,5 +231,10 @@ if(REXGLUE_BUILD_NATIVE_GPU)
         Vulkan::Headers
         glslang::SPIRV
         GPUOpen::VulkanMemoryAllocator
+        glslang
+        MachineIndependent
+        GenericCodeGen
+        OSDependent
+        OGLCompiler
     )
 endif()
