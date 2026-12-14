@@ -9,7 +9,9 @@
  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
  */
 
+#include <algorithm>
 #include <array>
+#include <ctime>
 #include <cstring>
 #include <fstream>
 #include <queue>
@@ -43,6 +45,8 @@ static int content_device_id_ = 0;
 // ReplaceContent keeps the package it replaces here, next to the content folders.
 static const char* kSaveBackupDirName = "save-backup";
 static const char* kSaveBackupManifestName = "manifest.txt";
+// Replaced saved games kept in Backups/Saves, per package.
+static constexpr size_t kSaveBackups = 3;
 
 namespace {
 
@@ -451,15 +455,51 @@ X_RESULT ContentManager::ReplaceContent(const std::string_view root_name, uint64
 
 void ContentManager::CommitReplacement(const std::string& id) {
   const auto pending = SaveBackupPath("pending", id);
-  const auto previous = SaveBackupPath("previous", id);
-  std::error_code ec;
-  std::filesystem::remove_all(previous, ec);
-  std::filesystem::create_directories(previous.parent_path(), ec);
-  if (!MovePath(pending, previous)) {
-    std::filesystem::remove_all(pending, ec);
+  std::string package_line;
+  {
+    std::ifstream manifest(pending / kSaveBackupManifestName);
+    std::getline(manifest, package_line);
   }
+  // Same layout as the app's figure backups: Backups/Saves/<package path>/<time>/.
+  const auto backup_dir = root_path_ / "Backups" / "Saves" /
+                          (package_line.empty() ? rex::to_path(id) : rex::to_path(package_line));
+  const auto kept = KeepSaveBackup(pending, backup_dir, kSaveBackups, std::time(nullptr));
+  std::error_code ec;
+  std::filesystem::remove_all(pending, ec);
   REXSYS_INFO("Content: {} saved; the version before it is in {}", id,
-              rex::path_to_utf8(previous.lexically_relative(root_path_)));
+              kept.empty() ? std::string("no backup") :
+                             rex::path_to_utf8(kept.lexically_relative(root_path_)));
+}
+
+std::filesystem::path KeepSaveBackup(const std::filesystem::path& from,
+                                     const std::filesystem::path& backup_dir, size_t keep,
+                                     std::time_t when) {
+  std::tm local{};
+#ifdef _WIN32
+  localtime_s(&local, &when);
+#else
+  localtime_r(&when, &local);
+#endif
+  char name[32] = {};
+  std::strftime(name, sizeof(name), "%Y-%m-%d %H-%M-%S", &local);
+  const auto dest = backup_dir / name;
+  std::error_code ec;
+  std::filesystem::create_directories(backup_dir, ec);
+  // The game writes some packages twice within a second; the first copy holds the older save.
+  if (std::filesystem::exists(dest, ec) || !MovePath(from, dest)) {
+    return {};
+  }
+  // The names sort by time; the oldest go first.
+  std::vector<std::filesystem::path> copies;
+  for (std::filesystem::directory_iterator it(backup_dir, ec), end; !ec && it != end;
+       it.increment(ec)) {
+    copies.push_back(it->path());
+  }
+  std::sort(copies.begin(), copies.end());
+  for (size_t i = 0; copies.size() - i > keep; ++i) {
+    std::filesystem::remove_all(copies[i], ec);
+  }
+  return dest;
 }
 
 void ContentManager::RecoverInterruptedReplacements() {
