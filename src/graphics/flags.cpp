@@ -75,7 +75,7 @@ REXCVAR_DEFINE_INT32(draw_resolution_scale_threshold, 0, "GPU",
     .range(0, 8192)
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
-REXCVAR_DEFINE_INT32(anisotropic_override, 3, "GPU",
+REXCVAR_DEFINE_INT32(anisotropic_override, 5, "GPU",
                      "Forces anisotropic filtering for eligible textures.\n"
                      "Higher values keep textures sharper at oblique angles, but increase texture "
                      "sampling cost.\n"
