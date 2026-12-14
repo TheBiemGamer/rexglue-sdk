@@ -25,6 +25,7 @@
 #include <rex/assert.h>
 #include <rex/graphics/command_processor.h>
 #include <rex/graphics/pipeline/shader/spirv_translator.h>
+#include <rex/graphics/pixel_shader_overrides.h>
 #include <rex/graphics/registers.h>
 #include <rex/graphics/util/draw.h>
 #include <rex/graphics/vulkan/deferred_command_buffer.h>
@@ -494,6 +495,35 @@ class VulkanCommandProcessor : public CommandProcessor {
       const draw_util::ViewportInfo& viewport_info, uint32_t used_texture_mask,
       reg::RB_DEPTHCONTROL normalized_depth_control, uint32_t normalized_color_mask);
   bool UpdateBindings(const VulkanShader* vertex_shader, const VulkanShader* pixel_shader);
+
+  // App pixel shader overrides (pixel_shader_overrides.h); in command_processor_overrides.cpp.
+  struct PixelOverrideResource {
+    VkImage image = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceMemory buffer_memory = VK_NULL_HANDLE;
+  };
+  struct PixelOverrideState {
+    std::shared_ptr<const PixelShaderOverride> source;
+    std::vector<PixelOverrideResource> textures;
+    bool uploaded = false;
+    bool upload_failed = false;
+  };
+  // The override for a draw with this pixel shader, or nullptr. Submission must be open: uploads
+  // the override's textures on first use, outside the render pass.
+  PixelOverrideState* SelectPixelShaderOverride(uint64_t pixel_hash);
+  bool UploadPixelOverrideTextures(PixelOverrideState& state);
+  void ReleasePixelOverrideResources(std::vector<PixelOverrideResource>& resources);
+  void DestroyPixelOverrideResources(bool all);
+  uint64_t pixel_override_generation_ = 0;
+  std::unordered_map<uint64_t, PixelOverrideState> pixel_overrides_;
+  // after_ucode_hash conditions met in the current frame.
+  std::vector<uint64_t> pixel_override_triggers_seen_;
+  std::vector<std::pair<uint64_t, PixelOverrideResource>> pixel_override_destroy_queue_;
+  VkSampler pixel_override_sampler_ = VK_NULL_HANDLE;
+  // The override UpdateBindings binds extra textures for, set per draw.
+  const PixelOverrideState* current_pixel_override_ = nullptr;
   // Allocates a descriptor set and fills one or two VkWriteDescriptorSet
   // structure instances (for images and samplers).
   // The descriptor set layout must be the one for the given is_vertex,

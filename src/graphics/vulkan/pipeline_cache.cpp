@@ -34,6 +34,7 @@
 #include <rex/graphics/util/draw.h>
 #include <rex/graphics/flags.h>
 #include <rex/graphics/pipeline_util.h>
+#include <rex/graphics/pixel_shader_overrides.h>
 #include <rex/graphics/pipeline/shader/spirv_builder.h>
 #include <rex/graphics/pipeline/shader/spirv_translator.h>
 #include <rex/graphics/register_file.h>
@@ -1184,7 +1185,10 @@ bool VulkanPipelineCache::ConfigurePipeline(
     pipeline.second.is_placeholder.store(false, std::memory_order_release);
   }
 
-  if (pipeline_storage_file_) {
+  // App overrides are registered at run time, so their pipelines are not stored for the next start.
+  if (pipeline_storage_file_ &&
+      !SpirvShaderTranslator::Modification(description.pixel_shader_modification)
+           .pixel.app_override) {
     assert_not_null(storage_write_thread_);
     pipeline_storage_file_flush_needed_ = true;
     {
@@ -1232,6 +1236,30 @@ void VulkanPipelineCache::GetPipelineAndLayoutByHandle(
   }
 }
 
+void VulkanPipelineCache::ApplyPixelShaderOverride(VulkanShader::VulkanTranslation& translation) {
+  const uint64_t hash = translation.shader().ucode_data_hash();
+  for (const auto& entry : GetPixelShaderOverrides()) {
+    if (entry->ucode_hash != hash) continue;
+    std::vector<uint32_t> spirv = entry->spirv;
+    if (spirv.empty()) {
+      std::string source(PixelShaderOverrideGlslPrelude());
+      source += entry->glsl;
+      std::string error;
+      if (!command_processor_.CompileGlslToSpirv(VK_SHADER_STAGE_FRAGMENT_BIT, source, spirv,
+                                                 error)) {
+        REXGPU_ERROR("Pixel shader override {:016X}: GLSL compile failed, drawing the original: {}",
+                     hash, error);
+        return;
+      }
+    }
+    std::vector<uint8_t> binary(spirv.size() * sizeof(uint32_t));
+    std::memcpy(binary.data(), spirv.data(), binary.size());
+    translation.SetOverrideBinary(std::move(binary), uint32_t(entry->textures.size()));
+    REXGPU_INFO("Pixel shader override {:016X}: replacement in use", hash);
+    return;
+  }
+}
+
 bool VulkanPipelineCache::TranslateAnalyzedShader(SpirvShaderTranslator& translator,
                                                   VulkanShader::VulkanTranslation& translation) {
   VulkanShader& shader = static_cast<VulkanShader&>(translation.shader());
@@ -1244,6 +1272,10 @@ bool VulkanPipelineCache::TranslateAnalyzedShader(SpirvShaderTranslator& transla
   }
   if (!REXCVAR_GET(dump_shaders).empty()) {
     translation.Dump(REXCVAR_GET(dump_shaders), "vk");
+  }
+  if (shader.type() == xenos::ShaderType::kPixel &&
+      SpirvShaderTranslator::Modification(translation.modification()).pixel.app_override) {
+    ApplyPixelShaderOverride(translation);
   }
   if (translation.GetOrCreateShaderModule() == VK_NULL_HANDLE) {
     return false;
@@ -2978,15 +3010,20 @@ bool VulkanPipelineCache::TryGetPipelineCreationArgumentsForDescription(
     }
   }
 
+  const bool pixel_override = !for_placeholder && pixel_shader && pixel_shader->has_override();
   const PipelineLayoutProvider* pipeline_layout = command_processor_.GetPipelineLayout(
-      (!for_placeholder && pixel_shader) ? static_cast<const VulkanShader&>(pixel_shader->shader())
-                                               .GetTextureBindingsAfterTranslation()
-                                               .size()
-                                         : 0,
-      (!for_placeholder && pixel_shader) ? static_cast<const VulkanShader&>(pixel_shader->shader())
-                                               .GetSamplerBindingsAfterTranslation()
-                                               .size()
-                                         : 0,
+      (!for_placeholder && pixel_shader)
+          ? static_cast<const VulkanShader&>(pixel_shader->shader())
+                    .GetTextureBindingsAfterTranslation()
+                    .size() +
+                (pixel_override ? pixel_shader->override_extra_texture_count() : 0)
+          : 0,
+      (!for_placeholder && pixel_shader)
+          ? static_cast<const VulkanShader&>(pixel_shader->shader())
+                    .GetSamplerBindingsAfterTranslation()
+                    .size() +
+                (pixel_override ? 1 : 0)
+          : 0,
       static_cast<const VulkanShader&>(vertex_shader->shader())
           .GetTextureBindingsAfterTranslation()
           .size(),
