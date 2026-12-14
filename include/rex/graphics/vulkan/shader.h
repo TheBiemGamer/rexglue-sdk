@@ -29,8 +29,20 @@ class VulkanShader : public SpirvShader {
     VkShaderModule GetOrCreateShaderModule();
     VkShaderModule shader_module() const { return shader_module_; }
 
+    // App replacement code (pixel_shader_overrides.h), set before the shader module is created.
+    void SetOverrideBinary(std::vector<uint8_t> binary, uint32_t extra_texture_count) {
+      ReplaceTranslatedBinary(std::move(binary));
+      has_override_ = true;
+      override_extra_texture_count_ = extra_texture_count;
+    }
+    bool has_override() const { return has_override_; }
+    // Extra textures the replacement binds after the original ones, plus one sampler for them.
+    uint32_t override_extra_texture_count() const { return override_extra_texture_count_; }
+
    private:
     VkShaderModule shader_module_ = VK_NULL_HANDLE;
+    bool has_override_ = false;
+    uint32_t override_extra_texture_count_ = 0;
   };
 
   explicit VulkanShader(const ui::vulkan::VulkanDevice* vulkan_device,

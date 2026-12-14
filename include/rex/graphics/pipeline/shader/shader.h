@@ -805,6 +805,11 @@ class Shader {
 
     // If there was some failure during preparation on the implementation side.
     void MakeInvalid() { is_valid_ = false; }
+    // Swaps in host code an app supplied for this shader, after a normal translation.
+    void ReplaceTranslatedBinary(std::vector<uint8_t> binary) {
+      translated_binary_ = std::move(binary);
+      host_disassembly_.clear();
+    }
 
    private:
     friend class Shader;

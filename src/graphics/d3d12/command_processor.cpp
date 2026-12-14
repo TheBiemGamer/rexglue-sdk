@@ -27,6 +27,7 @@
 #include <rex/graphics/d3d12/graphics_system.h>
 #include <rex/graphics/d3d12/shader.h>
 #include <rex/graphics/flags.h>
+#include <rex/graphics/pixel_shader_overrides.h>
 #include <rex/graphics/shader_constant_overrides.h>
 #include <rex/graphics/registers.h>
 #include <rex/graphics/util/draw.h>
@@ -2419,6 +2420,14 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type, uint3
 
   ID3D12Device* device = GetD3D12Provider().GetDevice();
   const RegisterFile& regs = *register_file_;
+
+  if (AnyPixelShaderOverrides()) {
+    static bool logged = false;
+    if (!logged) {
+      logged = true;
+      REXGPU_WARN("Pixel shader overrides are not implemented on D3D12; drawing the originals");
+    }
+  }
 
   xenos::EdramMode edram_mode = regs.Get<reg::RB_MODECONTROL>().edram_mode;
   if (edram_mode == xenos::EdramMode::kCopy) {
