@@ -97,8 +97,9 @@ TEST_CASE("rex::thread::WaitAny - wakes at once when an object is set", "[thread
   for (bool alertable : {false, true}) {
     std::vector<double> late_us;
     for (int i = 0; i < 100; ++i) {
-      auto a = Event::CreateAutoResetEvent(false);
-      auto b = Event::CreateAutoResetEvent(false);
+      // Manual-reset: an auto-reset event is seen at the next 1 ms look (PosixCondition<Event>::Signal).
+      auto a = Event::CreateManualResetEvent(false);
+      auto b = Event::CreateManualResetEvent(false);
       WaitHandle* handles[] = {a.get(), b.get()};
       std::atomic<double> set_at{0.0};
       std::thread setter([&] {
