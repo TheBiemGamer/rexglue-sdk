@@ -567,10 +567,10 @@ class Memory {
   static uint32_t HostToGuestVirtualThunk(const void* context, const void* host_address);
 
   bool AccessViolationCallback(std::unique_lock<std::recursive_mutex> global_lock_locked_once,
-                               void* host_address, bool is_write);
+                               void* host_address, bool is_write, uint64_t host_pc);
   static bool AccessViolationCallbackThunk(
       std::unique_lock<std::recursive_mutex> global_lock_locked_once, void* context,
-      void* host_address, bool is_write);
+      void* host_address, bool is_write, uint64_t host_pc);
 
   std::filesystem::path file_name_;
   uint32_t system_page_size_ = 0;

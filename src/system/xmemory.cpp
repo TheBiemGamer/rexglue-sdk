@@ -30,6 +30,7 @@
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/math.h>
+#include <rex/runtime.h>
 #include <rex/stream.h>
 #include <rex/system/function_dispatcher.h>
 #include <rex/system/mmio_handler.h>
@@ -571,7 +572,7 @@ runtime::MMIORange* Memory::LookupVirtualMappedRange(uint32_t virtual_address) {
 }
 
 bool Memory::AccessViolationCallback(std::unique_lock<std::recursive_mutex> global_lock_locked_once,
-                                     void* host_address, bool is_write) {
+                                     void* host_address, bool is_write, uint64_t host_pc) {
   // Access via physical_membase_ is special, when need to bypass everything
   // (for instance, for a data provider to actually write the data) so only
   // triggering callbacks on virtual memory regions.
@@ -582,10 +583,19 @@ bool Memory::AccessViolationCallback(std::unique_lock<std::recursive_mutex> glob
   uint32_t virtual_address = HostToGuestVirtual(host_address);
   BaseHeap* heap = LookupHeap(virtual_address);
   if (!heap || heap->heap_type() != memory::HeapType::kGuestPhysical) {
+    std::string where;
+    auto* runtime = Runtime::instance();
+    if (auto* dispatcher = runtime ? runtime->function_dispatcher() : nullptr) {
+      if (auto nearest = dispatcher->NearestGuestFunction(host_pc)) {
+        where = fmt::format(", in sub_{:08X} +0x{:X} (nearest recompiled function)", nearest->first,
+                            nearest->second);
+      }
+    }
     REXSYS_ERROR(
-        "Unhandled guest access violation: {} of guest 0x{:08X} (host 0x{:016X}) on thread 0x{:X}",
+        "Unhandled guest access violation: {} of guest 0x{:08X} (host 0x{:016X}) on thread 0x{:X}, "
+        "host pc 0x{:016X}{}",
         is_write ? "write" : "read", virtual_address, reinterpret_cast<uintptr_t>(host_address),
-        rex::thread::current_thread_id());
+        rex::thread::current_thread_id(), host_pc, where);
     return false;
   }
 
@@ -675,9 +685,9 @@ bool Memory::AccessViolationCallback(std::unique_lock<std::recursive_mutex> glob
 
 bool Memory::AccessViolationCallbackThunk(
     std::unique_lock<std::recursive_mutex> global_lock_locked_once, void* context,
-    void* host_address, bool is_write) {
+    void* host_address, bool is_write, uint64_t host_pc) {
   return reinterpret_cast<memory::Memory*>(context)->AccessViolationCallback(
-      std::move(global_lock_locked_once), host_address, is_write);
+      std::move(global_lock_locked_once), host_address, is_write, host_pc);
 }
 
 bool Memory::TriggerPhysicalMemoryCallbacks(

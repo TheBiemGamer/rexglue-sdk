@@ -13,6 +13,8 @@
 
 #include <rex/logging/types.h>
 
+#include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <span>
 #include <string>
@@ -204,6 +206,20 @@ void RemoveSink(LogCategoryId category, spdlog::sink_ptr sink);
  * @return      The message without them.
  */
 std::string RedactUserData(std::string_view line);
+
+/**
+ * Wraps `target` so a warning or error repeated with the same text passes `keep` times, then shows
+ * as one "(repeated N more times)" line per `summary_every`. Lower levels pass unchanged.
+ */
+spdlog::sink_ptr CollapseRepeats(spdlog::sink_ptr target, size_t keep = 10,
+                                 std::chrono::milliseconds summary_every = std::chrono::seconds(1));
+
+/**
+ * The log file sink: rotates at `max_size` bytes keeping `max_files` older parts, and keeps the
+ * first part of the run as `<name>-start<ext>` once it rotates, so a flood can't delete how the
+ * run began.
+ */
+spdlog::sink_ptr MakeRunLogSink(const std::string& path, size_t max_size, size_t max_files);
 
 /**
  * Replace the global console sink on every registered logger with `sink`.

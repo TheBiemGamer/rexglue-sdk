@@ -14,6 +14,7 @@ add_executable(unit_tests
     core/vfs_overlay_test.cpp
     core/hash_test.cpp
     core/log_redact_test.cpp
+    core/log_limit_test.cpp
     core/stream_test.cpp
     core/chrono_test.cpp
     core/wait_multiple_test.cpp

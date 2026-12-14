@@ -46,7 +46,7 @@ class MMIOHandler {
   typedef uint32_t (*HostToGuestVirtual)(const void* context, const void* host_address);
   typedef bool (*AccessViolationCallback)(
       std::unique_lock<std::recursive_mutex> global_lock_locked_once, void* context,
-      void* host_address, bool is_write);
+      void* host_address, bool is_write, uint64_t host_pc);
 
   // access_violation_callback is called with global_critical_region locked once
   // on the thread, so if multiple threads trigger an access violation in the

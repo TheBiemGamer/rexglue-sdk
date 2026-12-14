@@ -278,3 +278,32 @@ TEST_CASE("PPCContext: restoring a zeroed fpscr leaves host FP exception masks i
   CHECK((ctx.fpscr.getcsr() & ~kGuestMask) == (host_before & ~kGuestMask));
   CHECK(ctx.fpscr.csr == ctx.fpscr.getcsr());
 }
+
+namespace {
+// Different bodies, so the linker can't fold them into one address.
+volatile int g_fn_calls = 0;
+void FnA(PPCContext&, uint8_t*) { g_fn_calls = g_fn_calls + 1; }
+void FnB(PPCContext&, uint8_t*) { g_fn_calls = g_fn_calls + 2; }
+}  // namespace
+
+TEST_CASE("FunctionDispatcher: NearestGuestFunction names the function below a host pc",
+          "[runtime][dispatcher]") {
+  auto& memory = GetTestMemory();
+  rex::runtime::ExportResolver resolver;
+  rex::runtime::FunctionDispatcher dispatcher(&memory, &resolver);
+  constexpr uint32_t kMod = 0x84000000u;
+  REQUIRE(dispatcher.InitializeFunctionTable(kMod, 0x10000u, kMod, 0x100000u));
+  REQUIRE(dispatcher.SetFunction(kMod + 0x10, &FnA));
+  REQUIRE(dispatcher.SetFunction(kMod + 0x20, &FnB));
+
+  const uint64_t a = reinterpret_cast<uint64_t>(&FnA), b = reinterpret_cast<uint64_t>(&FnB);
+  REQUIRE(a != b);
+  auto hit_a = dispatcher.NearestGuestFunction(a);
+  REQUIRE(hit_a.has_value());
+  CHECK(hit_a->first == kMod + 0x10);
+  CHECK(hit_a->second == 0);
+  auto hit_b = dispatcher.NearestGuestFunction(b);
+  REQUIRE(hit_b.has_value());
+  CHECK(hit_b->first == kMod + 0x20);
+  CHECK_FALSE(dispatcher.NearestGuestFunction(0x1000).has_value());
+}

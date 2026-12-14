@@ -418,7 +418,7 @@ bool MMIOHandler::ExceptionCallback(arch::Exception* ex) {
     // actual access violation.
     if (access_violation_callback_) {
       return access_violation_callback_(std::move(lock), access_violation_callback_context_,
-                                        fault_host_address, is_write);
+                                        fault_host_address, is_write, ex->pc());
     }
     return false;
   }

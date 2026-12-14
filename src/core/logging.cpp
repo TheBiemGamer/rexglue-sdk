@@ -10,6 +10,7 @@
  */
 
 #include <algorithm>
+#include <cstdio>
 #include <cctype>
 #include <charconv>
 #include <cstdlib>
@@ -17,6 +18,7 @@
 #include <fstream>
 #include <iterator>
 #include <mutex>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -176,6 +178,106 @@ spdlog::sink_ptr Redacted(spdlog::sink_ptr sink) {
   return sink ? std::make_shared<RedactingSink>(std::move(sink)) : sink;
 }
 
+// Floods of one message (a fault loop, a bad draw state) rotate the log in seconds.
+class RepeatCollapsingSink final : public spdlog::sinks::base_sink<std::mutex> {
+ public:
+  RepeatCollapsingSink(spdlog::sink_ptr target, size_t keep, std::chrono::milliseconds every)
+      : target_(std::move(target)), keep_(keep), every_(every) {}
+
+ protected:
+  void sink_it_(const spdlog::details::log_msg& msg) override {
+    if (msg.level < spdlog::level::warn) {
+      Forward(msg);
+      return;
+    }
+    const std::string_view text(msg.payload.data(), msg.payload.size());
+    if (seen_.size() >= 4096)  // bounds memory when the texts keep changing
+      seen_.clear();
+    Seen& s = seen_[std::string(text)];
+    if (++s.count <= keep_) {
+      s.last_summary = msg.time;
+      Forward(msg);
+      return;
+    }
+    ++s.suppressed;
+    if (msg.time - s.last_summary >= every_) {
+      const std::string line = fmt::format("(repeated {} more times) {}", s.suppressed, text);
+      spdlog::details::log_msg summary = msg;
+      summary.payload = spdlog::string_view_t(line.data(), line.size());
+      Forward(summary);
+      s.suppressed = 0;
+      s.last_summary = msg.time;
+    }
+  }
+  void flush_() override { target_->flush(); }
+  void set_pattern_(const std::string& pattern) override { target_->set_pattern(pattern); }
+  void set_formatter_(std::unique_ptr<spdlog::formatter> formatter) override {
+    target_->set_formatter(std::move(formatter));
+  }
+
+ private:
+  struct Seen {
+    size_t count = 0;
+    size_t suppressed = 0;
+    spdlog::log_clock::time_point last_summary;
+  };
+  void Forward(const spdlog::details::log_msg& msg) {
+    if (target_->should_log(msg.level))
+      target_->log(msg);
+  }
+  spdlog::sink_ptr target_;
+  size_t keep_;
+  std::chrono::milliseconds every_;
+  std::unordered_map<std::string, Seen> seen_;
+};
+
+// spdlog's rotation deletes the oldest part, which holds the start of the run: the lines that
+// show what started a flood. At the first rotation, that part is hard-linked as <name>-start<ext>.
+class StartKeepingSink final : public spdlog::sinks::base_sink<std::mutex> {
+ public:
+  StartKeepingSink(const std::string& path, size_t max_size, size_t max_files) {
+    const std::filesystem::path p = rex::to_path(path);
+    std::filesystem::path name = p.stem();
+    name += "-start";
+    name += p.extension();
+    start_ = p.parent_path() / name;
+    first_rotated_ = rex::to_path(spdlog::sinks::rotating_file_sink_mt::calc_filename(path, 1));
+    std::error_code ec;
+    std::filesystem::remove(start_, ec);  // a previous run's
+    if (std::filesystem::exists(first_rotated_, ec))
+      stale_time_ = std::filesystem::last_write_time(first_rotated_, ec);
+    target_ = std::make_shared<spdlog::sinks::rotating_file_sink_mt>(path, max_size, max_files, false);
+  }
+
+ protected:
+  void sink_it_(const spdlog::details::log_msg& msg) override {
+    target_->log(msg);
+    // Every 64th line is enough: the next rotation needs another max_size bytes.
+    if (saved_ || (++lines_ & 63) != 0)
+      return;
+    std::error_code ec;
+    if (!std::filesystem::exists(first_rotated_, ec) ||
+        std::filesystem::last_write_time(first_rotated_, ec) == stale_time_)
+      return;
+    saved_ = true;
+    std::filesystem::create_hard_link(first_rotated_, start_, ec);
+    if (ec)
+      std::filesystem::copy_file(first_rotated_, start_, ec);
+  }
+  void flush_() override { target_->flush(); }
+  void set_pattern_(const std::string& pattern) override { target_->set_pattern(pattern); }
+  void set_formatter_(std::unique_ptr<spdlog::formatter> formatter) override {
+    target_->set_formatter(std::move(formatter));
+  }
+
+ private:
+  std::shared_ptr<spdlog::sinks::rotating_file_sink_mt> target_;
+  std::filesystem::path start_, first_rotated_;
+  std::filesystem::file_time_type stale_time_{};
+  size_t lines_ = 0;
+  bool saved_ = false;
+};
+
 // The sinks AddSink was given and what the loggers got instead, for RemoveSink.
 std::vector<std::pair<spdlog::sink_ptr, spdlog::sink_ptr>> g_added_sinks;
 
@@ -283,6 +385,16 @@ std::string RedactUserData(std::string_view line) {
   return text;
 }
 
+spdlog::sink_ptr CollapseRepeats(spdlog::sink_ptr target, size_t keep,
+                                 std::chrono::milliseconds summary_every) {
+  return target ? std::make_shared<RepeatCollapsingSink>(std::move(target), keep, summary_every)
+                : target;
+}
+
+spdlog::sink_ptr MakeRunLogSink(const std::string& path, size_t max_size, size_t max_files) {
+  return std::make_shared<StartKeepingSink>(path, max_size, max_files);
+}
+
 void InitLoggingEarly() {
   std::lock_guard lock(g_mutex);
   if (g_early_initialized || g_initialized)
@@ -353,7 +465,7 @@ void InitLogging(const LogConfig& config) {
     auto sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
     sink->set_level(spdlog::level::trace);
     sink->set_pattern(config.console_pattern);
-    g_console_sink = Redacted(sink);
+    g_console_sink = CollapseRepeats(Redacted(sink));
   }
 
   // File sink (rotating) with sequential naming fallback
@@ -366,12 +478,14 @@ void InitLogging(const LogConfig& config) {
     resolved_path = NextSequentialLogPath(log_dir, config.app_name).string();
   }
   if (!resolved_path.empty()) {
-    auto sink = std::make_shared<spdlog::sinks::rotating_file_sink_mt>(
+    auto sink = MakeRunLogSink(
         resolved_path, static_cast<size_t>(REXCVAR_GET(log_max_file_size_mb)) * 1024 * 1024,
-        static_cast<size_t>(REXCVAR_GET(log_max_files)), false);
+        static_cast<size_t>(REXCVAR_GET(log_max_files)));
     sink->set_level(spdlog::level::trace);
     sink->set_pattern(config.file_pattern);
-    g_file_sink = Redacted(sink);
+    g_file_sink = CollapseRepeats(Redacted(sink));
+    std::printf("Log file: %s\n", resolved_path.c_str());
+    std::fflush(stdout);
   }
 
   g_extra_sinks.clear();
