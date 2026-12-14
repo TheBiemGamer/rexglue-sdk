@@ -90,6 +90,9 @@ class SpirvShaderTranslator : public ShaderTranslator {
       DepthStencilMode depth_stencil_mode : 3;
       // Draw is at 1x because of draw_resolution_scale_threshold.
       uint32_t resolution_scale_native : 1;
+      // The app replaced this shader's host code (pixel_shader_overrides.h). The translator
+      // ignores it; it keeps the replacement's translation and pipelines apart.
+      uint32_t app_override : 1;
     } pixel;
     uint64_t value = 0;
 

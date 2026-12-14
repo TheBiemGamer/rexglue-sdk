@@ -27,6 +27,14 @@ void MergeInto(X_INPUT_STATE& dst, const X_INPUT_STATE& src);
 
 bool IsNeutral(const X_INPUT_GAMEPAD& gamepad);
 
+/// Radial deadzone on one stick: inside `deadzone` (0..1 of full travel) the
+/// stick reads centred, outside it the travel rescales linearly to 0..1.
+void ApplyStickDeadzone(int16_t& x, int16_t& y, double deadzone);
+
+/// Moves each pressed button to its target: map[i] is the target bit for
+/// button bit i (0 drops the button).
+uint16_t RemapButtons(uint16_t buttons, const std::array<uint16_t, 16>& map);
+
 /// Tracks which device most recently produced real input, per guest user, so
 /// button glyphs follow the pad in the player's hands.
 class ActiveDeviceTracker {

@@ -10,6 +10,8 @@
  */
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 
 #include <rex/dbg.h>
@@ -28,6 +30,37 @@ REXCVAR_DEFINE_STRING(input_backend, "sdl", "Input", "Input backend: sdl, xinput
     .allowed({"sdl", "xinput"});
 
 REXCVAR_DEFINE_BOOL(guide_button, false, "Input", "Enable guide button pass-through");
+
+REXCVAR_DEFINE_DOUBLE(stick_deadzone, 0.10, "Input",
+                      "Stick deadzone: how far a stick must move from the centre before the game "
+                      "sees it, as a share of full travel")
+    .range(0.0, 0.5);
+
+REXCVAR_DEFINE_INT32(rumble_strength, 100, "Input",
+                     "Rumble strength in percent. 0 turns controller rumble off")
+    .range(0, 100);
+
+#define PAD_BIND(button, label)                                                            \
+  REXCVAR_DEFINE_STRING(pad_bind_##button, #button, "Input/Controller buttons",            \
+                        "Button the game sees when you press " label " on a controller")   \
+      .allowed({"a", "b", "x", "y", "lb", "rb", "back", "start", "ls", "rs", "up", "down", \
+                "left", "right", "none"})
+PAD_BIND(a, "A");
+PAD_BIND(b, "B");
+PAD_BIND(x, "X");
+PAD_BIND(y, "Y");
+PAD_BIND(lb, "the left bumper");
+PAD_BIND(rb, "the right bumper");
+PAD_BIND(back, "Back");
+PAD_BIND(start, "Start");
+PAD_BIND(ls, "the left stick");
+PAD_BIND(rs, "the right stick");
+PAD_BIND(up, "d-pad up");
+PAD_BIND(down, "d-pad down");
+PAD_BIND(left, "d-pad left");
+PAD_BIND(right, "d-pad right");
+#undef PAD_BIND
+
 namespace rex::input {
 
 namespace {
@@ -36,6 +69,49 @@ namespace {
 // a real pad off guest user 0. SlotAssignment routes them by their synthetic
 // flag and never reads this value.
 constexpr uint32_t kSyntheticOrdinal = UINT32_MAX;
+
+struct PadButton {
+  const char* name;
+  uint16_t bit;
+  std::string (*bind)();
+};
+
+#define PAD(name, bit) {#name, bit, [] { return REXCVAR_GET(pad_bind_##name); }}
+const PadButton kPadButtons[] = {
+    PAD(a, X_INPUT_GAMEPAD_A),
+    PAD(b, X_INPUT_GAMEPAD_B),
+    PAD(x, X_INPUT_GAMEPAD_X),
+    PAD(y, X_INPUT_GAMEPAD_Y),
+    PAD(lb, X_INPUT_GAMEPAD_LEFT_SHOULDER),
+    PAD(rb, X_INPUT_GAMEPAD_RIGHT_SHOULDER),
+    PAD(back, X_INPUT_GAMEPAD_BACK),
+    PAD(start, X_INPUT_GAMEPAD_START),
+    PAD(ls, X_INPUT_GAMEPAD_LEFT_THUMB),
+    PAD(rs, X_INPUT_GAMEPAD_RIGHT_THUMB),
+    PAD(up, X_INPUT_GAMEPAD_DPAD_UP),
+    PAD(down, X_INPUT_GAMEPAD_DPAD_DOWN),
+    PAD(left, X_INPUT_GAMEPAD_DPAD_LEFT),
+    PAD(right, X_INPUT_GAMEPAD_DPAD_RIGHT),
+};
+#undef PAD
+
+// Bits without a setting (guide, unused) keep their own bit.
+std::array<uint16_t, 16> PadButtonMap() {
+  std::array<uint16_t, 16> map;
+  for (int i = 0; i < 16; ++i) {
+    map[i] = static_cast<uint16_t>(1u << i);
+  }
+  for (const PadButton& from : kPadButtons) {
+    uint16_t target = 0;
+    for (const PadButton& to : kPadButtons) {
+      if (from.bind() == to.name) {
+        target = to.bit;
+      }
+    }
+    map[std::countr_zero(from.bit)] = target;
+  }
+  return map;
+}
 
 }  // namespace
 
@@ -227,6 +303,7 @@ X_RESULT InputSystem::GetState(uint32_t user_index, X_INPUT_STATE* out_state) {
 
   X_INPUT_STATE merged = {};
   bool any = false;
+  const std::array<uint16_t, 16> pad_map = PadButtonMap();
   for (DeviceId id : ids) {
     auto* driver = DriverForDevice(id);
     if (!driver) {
@@ -237,6 +314,10 @@ X_RESULT InputSystem::GetState(uint32_t user_index, X_INPUT_STATE* out_state) {
       continue;
     }
     active_devices_.Observe(user_index, id, state.gamepad);
+    const DeviceInfo* info = DeviceInfoFor(id);
+    if (!info || !info->keyboard) {
+      state.gamepad.buttons = RemapButtons(state.gamepad.buttons, pad_map);
+    }
     if (!any) {
       merged = state;
       any = true;
@@ -248,6 +329,16 @@ X_RESULT InputSystem::GetState(uint32_t user_index, X_INPUT_STATE* out_state) {
   if (!any) {
     return X_ERROR_DEVICE_NOT_CONNECTED;
   }
+  // After the merge, so a keyboard's full deflection and a pad share one curve.
+  const double deadzone = REXCVAR_GET(stick_deadzone);
+  int16_t lx = merged.gamepad.thumb_lx, ly = merged.gamepad.thumb_ly;
+  int16_t rx = merged.gamepad.thumb_rx, ry = merged.gamepad.thumb_ry;
+  ApplyStickDeadzone(lx, ly, deadzone);
+  ApplyStickDeadzone(rx, ry, deadzone);
+  merged.gamepad.thumb_lx = lx;
+  merged.gamepad.thumb_ly = ly;
+  merged.gamepad.thumb_rx = rx;
+  merged.gamepad.thumb_ry = ry;
   if (out_state) {
     *out_state = merged;
   }
@@ -263,6 +354,18 @@ X_RESULT InputSystem::SetState(uint32_t user_index, X_INPUT_VIBRATION* vibration
   RefreshDevices();
   std::vector<DeviceId> ids;
   assignment_->DevicesForUser(user_index, ids);
+
+  X_INPUT_VIBRATION scaled = {};
+  if (vibration) {
+    const uint32_t strength = static_cast<uint32_t>(std::clamp(REXCVAR_GET(rumble_strength), 0, 100));
+    const uint16_t left = vibration->left_motor_speed, right = vibration->right_motor_speed;
+    scaled.left_motor_speed = static_cast<uint16_t>(left * strength / 100);
+    scaled.right_motor_speed = static_cast<uint16_t>(right * strength / 100);
+    REXLOG_DEBUG("Rumble user {}: game {}/{}, sent {}/{} ({}%)", user_index, left, right,
+                 static_cast<uint16_t>(scaled.left_motor_speed),
+                 static_cast<uint16_t>(scaled.right_motor_speed), strength);
+    vibration = &scaled;
+  }
 
   // Every pad on this user belongs to the same player, so all of them buzz.
   // Only pads decide the result: synthetic devices accept any vibration and

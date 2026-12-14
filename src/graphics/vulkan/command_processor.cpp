@@ -1919,6 +1919,7 @@ void VulkanCommandProcessor::ShutdownContext() {
   const VkDevice device = vulkan_device->device();
 
   DestroyScratchBuffer();
+  DestroyPixelOverrideResources(true);
 
   for (auto& readback_pair : readback_buffers_) {
     ReadbackBuffer& readback = readback_pair.second;
@@ -2288,6 +2289,10 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontb
   // As in D3D12CommandProcessor::IssueSwap: forget the requested vertex buffer ranges too, so
   // vertex data the CPU rewrote in place is uploaded again once per frame.
   InvalidateAllVertexBufferResidency();
+  pixel_override_triggers_seen_.clear();
+  if (!pixel_override_destroy_queue_.empty()) {
+    DestroyPixelOverrideResources(false);
+  }
 
   if (!graphics_system_)
     return;
@@ -3855,6 +3860,13 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t 
                                                    *pixel_shader, interpolator_mask,
                                                    ps_param_gen_pos, normalized_depth_control)
                                              : SpirvShaderTranslator::Modification(0);
+    PixelOverrideState* pixel_override = nullptr;
+    if (pixel_shader && (AnyPixelShaderOverrides() || !pixel_overrides_.empty())) {
+      pixel_override = SelectPixelShaderOverride(pixel_shader->ucode_data_hash());
+      if (pixel_override) {
+        pixel_shader_modification.pixel.app_override = 1;
+      }
+    }
 
     // Translate the shaders now to obtain the sampler bindings.
     vertex_shader_translation = static_cast<VulkanShader::VulkanTranslation*>(
@@ -3863,10 +3875,22 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t 
         pixel_shader ? static_cast<VulkanShader::VulkanTranslation*>(
                            pixel_shader->GetOrCreateTranslation(pixel_shader_modification.value))
                      : nullptr;
+    if (pixel_override && pixel_shader_translation->is_translated() &&
+        pixel_shader_translation->has_override() &&
+        pixel_shader_translation->override_extra_texture_count() !=
+            pixel_override->source->textures.size()) {
+      // The pipeline layout follows the texture count at translation; draw the original instead.
+      pixel_override = nullptr;
+      pixel_shader_modification.pixel.app_override = 0;
+      pixel_shader_translation = static_cast<VulkanShader::VulkanTranslation*>(
+          pixel_shader->GetOrCreateTranslation(pixel_shader_modification.value));
+    }
     if (!pipeline_cache_->EnsureShadersTranslated(vertex_shader_translation,
                                                   pixel_shader_translation)) {
       return draw_fail("shader_translation");
     }
+    current_pixel_override_ =
+        pixel_override && pixel_shader_translation->has_override() ? pixel_override : nullptr;
 
     // Obtain the samplers. Note that the bindings don't depend on the shader
     // modification, so if on the second iteration of this loop it becomes
@@ -6715,6 +6739,10 @@ bool VulkanCommandProcessor::UpdateBindings(const VulkanShader* vertex_shader,
     textures_pixel = &pixel_shader->GetTextureBindingsAfterTranslation();
     sampler_count_pixel = uint32_t(samplers_pixel->size());
     texture_count_pixel = uint32_t(textures_pixel->size());
+    if (current_pixel_override_) {
+      texture_count_pixel += uint32_t(current_pixel_override_->textures.size());
+      ++sampler_count_pixel;
+    }
   } else {
     samplers_pixel = nullptr;
     textures_pixel = nullptr;
@@ -6776,6 +6804,13 @@ bool VulkanCommandProcessor::UpdateBindings(const VulkanShader* vertex_shader,
                                               ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
                                               : VK_IMAGE_LAYOUT_UNDEFINED;
     }
+    if (current_pixel_override_) {
+      for (const PixelOverrideResource& res : current_pixel_override_->textures) {
+        VkDescriptorImageInfo& descriptor_image_info = descriptor_write_image_info_.emplace_back();
+        descriptor_image_info.imageView = res.view;
+        descriptor_image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+      }
+    }
   }
   size_t pixel_sampler_image_info_offset = descriptor_write_image_info_.size();
   if (write_pixel_textures && sampler_count_pixel) {
@@ -6783,6 +6818,9 @@ bool VulkanCommandProcessor::UpdateBindings(const VulkanShader* vertex_shader,
          current_samplers_pixel_) {
       VkDescriptorImageInfo& descriptor_image_info = descriptor_write_image_info_.emplace_back();
       descriptor_image_info.sampler = sampler_pair.second;
+    }
+    if (current_pixel_override_) {
+      descriptor_write_image_info_.emplace_back().sampler = pixel_override_sampler_;
     }
   }
 
