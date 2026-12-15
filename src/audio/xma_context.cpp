@@ -392,8 +392,10 @@ kPacketInfo XmaContext::GetPacketInfo(uint8_t* packet, uint32_t frame_offset) {
     packet_info.current_frame_size_ = first_frame_offset - frame_offset;
   }
 
+  bool has_split_header_frame = false;
   while (true) {
     if (stream.BitsRemaining() < kBitsPerFrameHeader) {
+      has_split_header_frame = stream.BitsRemaining() > 0;
       break;
     }
 
@@ -428,6 +430,12 @@ kPacketInfo XmaContext::GetPacketInfo(uint8_t* packet, uint32_t frame_offset) {
       }
       packet_info.frame_count_ = xma2_frame_count;
     }
+  } else if (has_split_header_frame) {
+    // An XMA1 frame header that spans into the next packet still counts as the last frame here.
+    if (packet_info.current_frame_size_ == 0 && stream.offset_bits() == frame_offset) {
+      packet_info.current_frame_ = packet_info.frame_count_;
+    }
+    packet_info.frame_count_++;
   }
   return packet_info;
 }
