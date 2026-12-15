@@ -9,6 +9,7 @@
  *              See LICENSE file in the project root for full license text.
  */
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
