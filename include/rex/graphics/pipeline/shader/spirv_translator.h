@@ -228,7 +228,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     uint32_t vertex_index_reset;
     // Number of guest vertices processed by the memexport compute dispatch.
     uint32_t compute_memexport_vertex_count;
-    float user_clip_planes[6][4];
+    alignas(16) float user_clip_planes[6][4];
 
     float ndc_scale[3];
     float point_vertex_diameter_min;
@@ -246,7 +246,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
 
     // Each byte contains post-swizzle TextureSign values for each of the needed
     // components of each of the 32 used texture fetch constants.
-    uint32_t texture_swizzled_signs[8];
+    alignas(16) uint32_t texture_swizzled_signs[8];
 
     // If the imageViewFormatSwizzle portability subset is not supported, the
     // component swizzle (taking both guest and host swizzles into account) to
