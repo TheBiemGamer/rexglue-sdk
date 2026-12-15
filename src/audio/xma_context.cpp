@@ -47,6 +47,9 @@ XmaContext::XmaContext()
     : work_completion_event_(rex::thread::Event::CreateAutoResetEvent(false)) {}
 
 XmaContext::~XmaContext() {
+  if (av_packet_) {
+    av_packet_free(&av_packet_);
+  }
   if (av_context_) {
     avcodec_free_context(&av_context_);
   }
